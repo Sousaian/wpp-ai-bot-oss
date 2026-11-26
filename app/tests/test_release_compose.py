@@ -87,10 +87,11 @@ class ReleaseComposeTests(unittest.TestCase):
         marker = "# Bash: subshell preserva shell interativo em caso de falha."
         consumers = ["compose", "up", "-d", "--no-build", "chatwoot", "chatwoot-sidekiq"]
         cases = [
-            (0, "exited 0", 0, 0), (2, "exited 0", 0, 0),
-            (1, "running 0", 0, 0), (1, "exited 23", 0, 0),
-            (1, "exited 0", 7, 0), (1, "exited 0", 0, 9),
-            (1, "exited 0", 0, 0),
+            (0, "exited 0", 0, 0, 0), (2, "exited 0", 0, 0, 0),
+            (3, "exited 0", 0, 0, 0),
+            (1, "running 0", 0, 0, 0), (1, "exited 23", 0, 0, 0),
+            (1, "exited 0", 7, 0, 0), (1, "exited 0", 0, 9, 0),
+            (1, "exited 0", 0, 0, 0), (1, "exited 0", 0, 0, 11),
         ]
         for path in ("AGENTS.md", "docs/mapa-do-projeto/operacao-e-validacao.md"):
             source = (ROOT / path).read_text()
@@ -119,26 +120,30 @@ elif args == ["wait", "synthetic-0"]:
 elif args == ["inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", "synthetic-0"]:
     print(os.environ["T6_STATE"])
     sys.exit(int(os.environ["T6_INSPECT_RC"]))
-elif args != ["compose", "up", "-d", "--no-build", "chatwoot", "chatwoot-sidekiq"]:
+elif args == ["compose", "up", "-d", "--no-build", "chatwoot", "chatwoot-sidekiq"]:
+    sys.exit(int(os.environ.get("T6_UP_RC", "0")))
+else:
     sys.exit(99)
 ''')
                 fake.chmod(0o755)
-                for ids, state, wait_rc, inspect_rc in cases:
-                    with self.subTest(path=path, ids=ids, state=state, wait_rc=wait_rc, inspect_rc=inspect_rc):
+                for ids, state, wait_rc, inspect_rc, up_rc in cases:
+                    with self.subTest(path=path, ids=ids, state=state, wait_rc=wait_rc, inspect_rc=inspect_rc, up_rc=up_rc):
                         calls = folder / "calls.jsonl"
                         calls.write_text("")
                         environment = os.environ | {
                             "PATH": str(folder) + os.pathsep + os.defpath,
                             "T6_CALLS": str(calls), "T6_IDS": str(ids), "T6_STATE": state,
                             "T6_WAIT_RC": str(wait_rc), "T6_INSPECT_RC": str(inspect_rc),
+                            "T6_UP_RC": str(up_rc),
                         }
                         result = subprocess.run(["bash", "-c", snippet], env=environment,
                                                 capture_output=True, text=True, timeout=10)
-                        successful = ids == 1 and state == "exited 0" and wait_rc == inspect_rc == 0
+                        prepared = ids == 1 and state == "exited 0" and wait_rc == inspect_rc == 0
+                        successful = prepared and (path == "AGENTS.md" or up_rc == 0)
                         self.assertEqual(result.returncode == 0, successful, result.stderr)
                         recorded = [json.loads(line) for line in calls.read_text().splitlines()]
                         ups = [call for call in recorded if call[:2] == ["compose", "up"]]
-                        self.assertEqual(ups, [consumers] if successful and path != "AGENTS.md" else [])
+                        self.assertEqual(ups, [consumers] if prepared and path != "AGENTS.md" else [])
                         waits = [i for i, call in enumerate(recorded) if call[0] == "wait"]
                         inspections = [i for i, call in enumerate(recorded) if call[0] == "inspect"]
                         if ids != 1:
@@ -151,7 +156,7 @@ elif args != ["compose", "up", "-d", "--no-build", "chatwoot", "chatwoot-sidekiq
                             else:
                                 self.assertEqual(len(inspections), 1)
                                 self.assertLess(waits[0], inspections[0])
-        self.assertEqual(len(cases), 7)
+        self.assertEqual(len(cases), 9)
 
     def test_dev_override_restores_only_code_binds(self) -> None:
         override = yaml.safe_load((ROOT / "docker-compose.dev.yml").read_text())
