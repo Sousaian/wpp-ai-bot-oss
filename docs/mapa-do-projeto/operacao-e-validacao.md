@@ -57,15 +57,23 @@ docker compose up -d --no-build chatwoot-prepare
 # Aguardar término do one-shot; docker wait retorna o código do processo.
 docker wait "$(docker compose ps -aq chatwoot-prepare)"
 docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$(docker compose ps -aq chatwoot-prepare)"
-# Somente com status exited e ExitCode 0:
+# Somente com status exited e ExitCode 0; este up reexecuta prepare novamente:
 docker compose up -d --no-build chatwoot chatwoot-sidekiq
 ```
+
+O `up` final dos consumidores reexecuta prepare; reexecução é esperada e
+idempotente na mesma versão. Inspeção manual anterior é checagem do operador,
+não dispensa o gate do próximo `up`.
+
+Falha na instalação nova também impede partida do Nginx: dependência existente
+`nginx → chatwoot → chatwoot-prepare`. Borda do app fica indisponível até resolver
+a falha. Stack já em execução não tem Nginx parado por `depends_on`.
 
 Falha → manter consumidores parados; revisar `docker compose logs chatwoot-prepare`
 sem publicar dados sensíveis. Corrigir causa e reexecutar o one-shot; nunca
 contornar gate com `--no-deps` na partida dos consumidores.
 
-Prova descartável com Docker Compose 5.8.0: segundo `up -d` dos consumidores
+Comportamento observado no Compose v5.8.0: segundo `up -d` dos consumidores
 reexecutou prepare já `exited (0)`; Rails/Sidekiq já em execução conservaram
 `StartedAt`. Isso não constitui coordenação de atualização: `depends_on` não
 para/reinicia consumidores em execução. Prepare pode rodar em paralelo a eles

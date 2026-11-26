@@ -116,6 +116,10 @@ Release usa código da imagem e pins de infraestrutura por digest. Seis serviço
 
 Templates: [.env.example](.env.example) e [app/.env.example](app/.env.example). Contêm placeholders públicos: não são configuração pronta nem devem substituir `.env` existente. `OPENROUTER_API_KEY` é segredo runtime; não confundir com ferramentas de desenvolvimento ou OpenAI nativa da Evolution.
 
+Chatwoot → `chatwoot-prepare` prepara schema antes da primeira partida de Rails/Sidekiq.
+Atualizações exigem parada explícita dos consumidores e backup antes de migração;
+[procedimento e limites](docs/mapa-do-projeto/operacao-e-validacao.md#preparação-do-banco-chatwoot).
+
 ## Desenvolvimento local (HTTP-only, não certificado)
 
 Defina projeto descartável próprio, versão de teste e `NGINX_CONF_PATH=./nginx/nginx.dev.conf`
@@ -185,9 +189,6 @@ CI no GitHub Actions (`.github/workflows/ci.yml`): em cada PR e push na `main` r
 
 Portal multi-empresa, tela de login, SSO e "esqueci a senha" não estão disponíveis. Calendar, agendamentos, CRM, broadcast, WhatsApp multimídia e billing automático exigem escopo/aprovação próprios. Não incluí-los como efeito lateral de hardening ou documentação.
 
-Chatwoot → `chatwoot-prepare` prepara schema antes da primeira partida de Rails/Sidekiq.
-Atualizações exigem parada explícita dos consumidores e backup antes de migração;
-[procedimento e limites](docs/mapa-do-projeto/operacao-e-validacao.md#preparação-do-banco-chatwoot).
 
 ## Endpoints da API (app)
 
