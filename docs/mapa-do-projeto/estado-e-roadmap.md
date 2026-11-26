@@ -41,15 +41,15 @@ Origem F0 `8a902a3` aprovada por A R6 e B R7; merge PR #14 em `5908a94`, tree id
 | T3 | Paridade de templates, preflight candidato/config/imagem/recibo, controle env/override e prova Compose real |
 | T4 | Allowlist exata Nginx; CRUD e demais caminhos não permitidos negados sem upstream |
 
-T5 já estava em main via PR #13. F0 não ativa outbox/scheduler, não prepara automaticamente banco Chatwoot principal, não adiciona persistência completa das filas/uploads nem deadline total de readiness.
+T5 já estava em main via PR #13. F0 não ativa outbox/scheduler nem adiciona persistência completa das filas/uploads ou deadline total de readiness. T6 agora prepara automaticamente banco Chatwoot principal antes dos consumidores, sem autorizar deploy/ativação.
 
 `requirements.lock`, builder canônico `release_build.sh`, preflight, recibo git-blobs-v1/Image ID, guards de índice/sparse-checkout e mounts Python/configs/secrets existem em main. Limite: contrato R5 não é atestação contra host malicioso nem allowlist completa de startup/mounts fora de /app; P3-R6/R7 continuam pendentes no plano abaixo.
 
-## Hardening complementar planejado
+## Hardening complementar — implementação e pendências
 
 | Item | Lacuna | Gate/prova esperada |
 | --- | --- | --- |
-| F0-T6 | Chatwoot principal sem barreira de preparo | Prepare antes Rails/Sidekiq, fresh/upgrade/idempotência, falha bloqueia consumidores |
+| F0-T6 | Barreira de preparo implementada no Compose principal | Fresh/reexecução na mesma versão e falha bloqueante verificados; upgrade entre versões não verificado, sem deploy autorizado |
 | F0-T7 | Filas/uploads sem stores gerenciados completos | D9 aprovada; implementar volume /app/storage compartilhado + Redis AOF everysec, recriação/restore e callback/upload sintéticos |
 | F0-T8 | Readiness sem deadline total/coalescing completo | D11 aprovada; loader com deadline único no mesmo pool + MAX_EXECUTION_TIME, DB/pool/half-open lentos → 503 limitado |
 | F0-T9 | Gate verificável para abertura de callbacks | Bootstrap privado, enforced/contratos/frescor e prova da borda efetiva |
@@ -85,7 +85,7 @@ Decisões aprovadas em 2026-11-07 orientam tickets futuros; não alteram default
 ### Ondas de código e documentação futuras
 
 1. **Onda 0:** esta conciliação de oito documentos; commit local/review não equivalem a merge ou deploy.
-2. **Onda 1:** T6+T7 num PR com dois commits; T8 em PR próprio, superfícies disjuntas. Dois revisores de modelos diferentes por PR.
+2. **Onda 1:** T6 implementado separadamente; T7 pendente e T8 em PR próprio, superfícies disjuntas. Dois revisores de modelos diferentes por PR.
 3. **Onda 2:** T9 (comando próprio de abertura de ingress/recibo por SHA) e allowlist P3 após T6/T7. Nada disso existe só porque o plano foi aprovado.
 4. **Onda 3:** T10, procedimento único/rehearsals/paridade, sem comandos fictícios; merge em dev produz SHA para F1.
 

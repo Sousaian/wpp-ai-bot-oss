@@ -92,7 +92,7 @@ Diagrama de integrações, não de uma única transação:
 - Evolution tem entrega bounded at-least-once: ACK perdido pode produzir duplicata, sem promessa de exactly-once remoto.
 - Soft limit não é reserva estrita de orçamento; medição não implementa cobrança automática.
 
-Plano pós-F0 aprovado em 2026-11-07, **planejado e não implementado**: Onda 0 documentação → T6/T7 + T8 → T9 + allowlist P3 → T10 → F1–F8 com F6b scheduler. D10 prevê scheduler antes de tráfego comercial; F6 exige outbox para lead real; D9 prevê storage/AOF Chatwoot e D11 deadline único de readiness. Defaults permanecem inalterados. [Decisões e gates](docs/mapa-do-projeto/estado-e-roadmap.md).
+Plano pós-F0 aprovado em 2026-11-07, **T6 implementado; T7–T10 e ativação operacional pendentes**: Onda 0 documentação → T6/T7 + T8 → T9 + allowlist P3 → T10 → F1–F8 com F6b scheduler. D10 prevê scheduler antes de tráfego comercial; F6 exige outbox para lead real; D9 prevê storage/AOF Chatwoot e D11 deadline único de readiness. Defaults permanecem inalterados. [Decisões e gates](docs/mapa-do-projeto/estado-e-roadmap.md).
 
 ## Navegação
 
@@ -163,8 +163,8 @@ Novo host/recibo perdido → rebuild certificado, nunca adoção só por tag/lab
 
 Contrato e limites: [AGENTS.md §9/§17](AGENTS.md#17-comandos-de-setup-e-verificação).
 Operação/cutover: [entrega durável](docs/durable-delivery-runbook.md) e
-[scheduler de inbox](docs/inbox-scheduler-runbook.md). Este guia não implementa
-T6–T10 nem autoriza deploy operacional.
+[scheduler de inbox](docs/inbox-scheduler-runbook.md). T6 está implementado no código;
+T7–T10 permanecem pendentes. Este guia não autoriza deploy/ativação operacional.
 
 [Preflight](scripts/release_preflight.sh) verifica candidato/config/imagem em modo somente leitura. Recusa seletores `COMPOSE_*` não allowlisted e override automático; não aceita o override dev como modelo release. Não fazer sourcing do candidato nem publicar saída direta de `docker compose config`. O preflight não substitui backup, bootstrap ou validação remota.
 
@@ -188,7 +188,6 @@ CI no GitHub Actions (`.github/workflows/ci.yml`): em cada PR e push na `main` r
 ## Fora da entrega atual
 
 Portal multi-empresa, tela de login, SSO e "esqueci a senha" não estão disponíveis. Calendar, agendamentos, CRM, broadcast, WhatsApp multimídia e billing automático exigem escopo/aprovação próprios. Não incluí-los como efeito lateral de hardening ou documentação.
-
 
 ## Endpoints da API (app)
 

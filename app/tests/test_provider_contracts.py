@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx
+import yaml
 from loguru import logger
 
 from src.services import chatwoot_client, evolution_client
@@ -93,13 +94,15 @@ class ProviderPinTests(unittest.TestCase):
             "966625532d9076a2381e973a271307d107e6f070450de3abeeea8bd18be07252",
             compose_text,
         )
-        self.assertEqual(
-            compose_text.count(
-                "chatwoot/chatwoot:v4.17.1@sha256:"
-                "18f280a63070073c7588164eed31303cc788123d899733e54aeec4c39d1d8dd9"
-            ),
-            2,
-        )
+        services = yaml.safe_load(compose_text)["services"]
+        expected = "chatwoot/chatwoot:v4.17.1@sha256:18f280a63070073c7588164eed31303cc788123d899733e54aeec4c39d1d8dd9"
+        chatwoot_images = {
+            name: service["image"] for name, service in services.items()
+            if "chatwoot" in service.get("image", "")
+        }
+        self.assertEqual(chatwoot_images, {
+            name: expected for name in ("chatwoot-prepare", "chatwoot", "chatwoot-sidekiq")
+        })
         self.assertNotIn("evoapicloud/evolution-api:latest", compose_text)
         self.assertNotIn("chatwoot/chatwoot:latest", compose_text)
 

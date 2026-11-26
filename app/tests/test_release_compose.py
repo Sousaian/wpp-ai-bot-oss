@@ -78,6 +78,12 @@ class ReleaseComposeTests(unittest.TestCase):
             self.assertIn("18 serviços", (ROOT / path).read_text())
         self.assertNotIn("docker compose exec chatwoot bundle exec rails db:chatwoot_prepare",
                          (ROOT / "AGENTS.md").read_text())
+        for path in ("AGENTS.md", "docs/mapa-do-projeto/operacao-e-validacao.md"):
+            instructions = (ROOT / path).read_text()
+            self.assertIn('mapfile -t chatwoot_prepare_ids < <(docker compose ps -aq chatwoot-prepare)', instructions)
+            self.assertIn('if (( ${#chatwoot_prepare_ids[@]} != 1 )); then', instructions)
+            self.assertNotIn('"$(docker compose ps -aq chatwoot-prepare)"', instructions)
+
 
     def test_dev_override_restores_only_code_binds(self) -> None:
         override = yaml.safe_load((ROOT / "docker-compose.dev.yml").read_text())

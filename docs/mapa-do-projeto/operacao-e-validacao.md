@@ -54,9 +54,15 @@ docker compose stop chatwoot chatwoot-sidekiq
 # Antes de trocar versão: fazer backup consistente de chatwoot_pg_data e testar restauração.
 # Após selecionar o pin aprovado e executar os gates de release:
 docker compose up -d --no-build chatwoot-prepare
+# Bash: recusar IDs ausentes/múltiplos, incluindo one-offs antigos.
+mapfile -t chatwoot_prepare_ids < <(docker compose ps -aq chatwoot-prepare)
+if (( ${#chatwoot_prepare_ids[@]} != 1 )); then
+  printf '%s\n' 'chatwoot-prepare: expected exactly one container' >&2
+  exit 1
+fi
 # Aguardar término do one-shot; docker wait retorna o código do processo.
-docker wait "$(docker compose ps -aq chatwoot-prepare)"
-docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$(docker compose ps -aq chatwoot-prepare)"
+docker wait "${chatwoot_prepare_ids[0]}"
+docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "${chatwoot_prepare_ids[0]}"
 # Somente com status exited e ExitCode 0; este up reexecuta prepare novamente:
 docker compose up -d --no-build chatwoot chatwoot-sidekiq
 ```
