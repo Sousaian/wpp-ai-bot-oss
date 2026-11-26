@@ -34,7 +34,8 @@ Ainda não é um serviço pronto para várias empresas. Usuários, papéis fixos
 | Scheduler de inbox, geração fora de locks, typing e opt-in | Implementados, desligados por default; ativação exige gates próprios |
 | Retenção, compatibilidade de réplicas e shutdown com prazo | Implementados até PR #13 |
 | Imagens imutáveis, pins adicionais, preflight e bloqueio público do CRUD | F0 integrado/certificado em `5908a94`; deploy/ativação continuam separados |
-| Preparação/persistência Chatwoot, prazo total de readiness e procedimento de release | Hardening complementar planejado |
+| Preparação Chatwoot (T6) | Implementada no Compose; sem deploy/ativação autorizados |
+| Persistência Chatwoot (T7), prazo total de readiness e procedimento de release | Hardening complementar planejado |
 | Login da API: sessão, tokens de serviço, RBAC fixo, TOTP admin, auditoria | Implementado (empresa única, só API); Nginx não expõe `/auth` |
 | Painel/portal multi-empresa | Planejamento separado |
 | E2E do release com WhatsApp pareado e LLM real | Pendente de autorização/setup operacional |

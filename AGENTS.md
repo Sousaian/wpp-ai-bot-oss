@@ -2111,9 +2111,9 @@ Snapshot de código: **2026-11-09**, `main` = `dev` = `5908a94`; PR #14 integrad
 
 1. Onda 0: conciliar estes oito documentos sobre `5908a94`; revisão humana de AGENTS e dois revisores antes de PR/integração em dev.
 2. Onda 1: T6 implementado separadamente no código; T7/T8 pendentes, superfícies disjuntas e dois revisores por PR. Sem deploy autorizado.
-3. Onda 2: T9, gate próprio de abertura de ingress; allowlist P3 depois de T6/T7. Auth enforced não garante entrega nem ledger.
+3. Onda 2: T9, gate próprio de abertura de ingress; allowlist P3 com T6 implementado e após T7. Auth enforced não garante entrega nem ledger.
 4. Onda 3: T10, procedimento único/rehearsals, sem comandos fictícios; então F1 certifica o SHA final e promove main sob autorização própria.
-5. F2–F5: backup/restore/migration na cópia, configuração, stack privada sem lead e auth enforced. T7 amplia backup; T6 deve preparar Chatwoot antes dos consumidores.
+5. F2–F5: backup/restore/migration na cópia, configuração, stack privada sem lead e auth enforced. T7 ainda deve ampliar backup; T6 implementado prepara Chatwoot antes dos consumidores.
 6. F6: cutover outbox + rollback drill; **F6b novo, planejado:** rehearsal sintético isolado do scheduler → enable na dev com attestation/frota/epochs e opt-in só do canary. Runbook atual limita-se a ambiente isolado; ativação na dev exige aprovação própria.
 7. F7: E1–E10 no canary opted-in, incluindo crash durante geração → outcome_unknown → resolução auditada. D5 (número e teto de gasto) deve ser decidida antes; canary não é tráfego comercial.
 8. F8: observação inclui quarentena e unknown usage; D6 (janela) antes dessa fase. Tráfego comercial exige F7/F8 e todos os agentes comerciais opted-in, além de backup T7. VPS pública, portal/RBAC e remoção de direct seguem escopos próprios.
@@ -2456,13 +2456,22 @@ docker compose exec db mysql -u root -p wpp_bot-f5
 
 # Chatwoot: instalação nova → up executa chatwoot-prepare antes de Rails/Sidekiq.
 # Conferir conclusão (ExitCode deve ser 0):
-# Bash: recusar IDs ausentes/múltiplos, incluindo one-offs antigos.
-mapfile -t chatwoot_prepare_ids < <(docker compose ps -aq chatwoot-prepare)
-if (( ${#chatwoot_prepare_ids[@]} != 1 )); then
-  printf '%s\n' 'chatwoot-prepare: expected exactly one container' >&2
-  exit 1
-fi
-docker inspect --format '{{.State.ExitCode}}' "${chatwoot_prepare_ids[0]}"
+# Bash: subshell preserva shell interativo em caso de falha.
+(
+  mapfile -t chatwoot_prepare_ids < <(docker compose ps -aq chatwoot-prepare)
+  if (( ${#chatwoot_prepare_ids[@]} != 1 )); then
+    printf '%s\n' 'chatwoot-prepare: expected exactly one container' >&2
+    exit 1
+  fi
+  # wait aguarda término; seu stdout contém o exit code do container.
+  docker wait "${chatwoot_prepare_ids[0]}" || exit 1
+  chatwoot_prepare_state=$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "${chatwoot_prepare_ids[0]}") || exit 1
+  printf '%s\n' "$chatwoot_prepare_state"
+  if [[ "$chatwoot_prepare_state" != 'exited 0' ]]; then
+    printf '%s\n' 'chatwoot-prepare: expected exited 0; consumers remain stopped' >&2
+    exit 1
+  fi
+)
 ```
 
 ---

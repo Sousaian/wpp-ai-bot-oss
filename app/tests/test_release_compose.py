@@ -82,8 +82,10 @@ class ReleaseComposeTests(unittest.TestCase):
             instructions = (ROOT / path).read_text()
             self.assertIn('mapfile -t chatwoot_prepare_ids < <(docker compose ps -aq chatwoot-prepare)', instructions)
             self.assertIn('if (( ${#chatwoot_prepare_ids[@]} != 1 )); then', instructions)
+            self.assertIn('docker wait "${chatwoot_prepare_ids[0]}" || exit 1', instructions)
+            self.assertIn("if [[ \"$chatwoot_prepare_state\" != 'exited 0' ]]; then", instructions)
+            self.assertIn('# Bash: subshell preserva shell interativo em caso de falha.\n(', instructions)
             self.assertNotIn('"$(docker compose ps -aq chatwoot-prepare)"', instructions)
-
 
     def test_dev_override_restores_only_code_binds(self) -> None:
         override = yaml.safe_load((ROOT / "docker-compose.dev.yml").read_text())

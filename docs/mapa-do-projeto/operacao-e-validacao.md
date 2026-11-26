@@ -54,17 +54,24 @@ docker compose stop chatwoot chatwoot-sidekiq
 # Antes de trocar versão: fazer backup consistente de chatwoot_pg_data e testar restauração.
 # Após selecionar o pin aprovado e executar os gates de release:
 docker compose up -d --no-build chatwoot-prepare
-# Bash: recusar IDs ausentes/múltiplos, incluindo one-offs antigos.
-mapfile -t chatwoot_prepare_ids < <(docker compose ps -aq chatwoot-prepare)
-if (( ${#chatwoot_prepare_ids[@]} != 1 )); then
-  printf '%s\n' 'chatwoot-prepare: expected exactly one container' >&2
-  exit 1
-fi
-# Aguardar término do one-shot; docker wait retorna o código do processo.
-docker wait "${chatwoot_prepare_ids[0]}"
-docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "${chatwoot_prepare_ids[0]}"
-# Somente com status exited e ExitCode 0; este up reexecuta prepare novamente:
-docker compose up -d --no-build chatwoot chatwoot-sidekiq
+# Bash: subshell preserva shell interativo em caso de falha.
+(
+  mapfile -t chatwoot_prepare_ids < <(docker compose ps -aq chatwoot-prepare)
+  if (( ${#chatwoot_prepare_ids[@]} != 1 )); then
+    printf '%s\n' 'chatwoot-prepare: expected exactly one container' >&2
+    exit 1
+  fi
+  # wait aguarda término; seu stdout contém o exit code do container.
+  docker wait "${chatwoot_prepare_ids[0]}" || exit 1
+  chatwoot_prepare_state=$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "${chatwoot_prepare_ids[0]}") || exit 1
+  printf '%s\n' "$chatwoot_prepare_state"
+  if [[ "$chatwoot_prepare_state" != 'exited 0' ]]; then
+    printf '%s\n' 'chatwoot-prepare: expected exited 0; consumers remain stopped' >&2
+    exit 1
+  fi
+  # Gate aprovado; este up reexecuta prepare novamente:
+  docker compose up -d --no-build chatwoot chatwoot-sidekiq
+)
 ```
 
 O `up` final dos consumidores reexecuta prepare; reexecução é esperada e

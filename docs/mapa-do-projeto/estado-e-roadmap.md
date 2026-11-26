@@ -55,7 +55,7 @@ T5 já estava em main via PR #13. F0 não ativa outbox/scheduler nem adiciona pe
 | F0-T9 | Gate verificável para abertura de callbacks | Bootstrap privado, enforced/contratos/frescor e prova da borda efetiva |
 | F0-T10 | Procedimento de release/evidência fragmentado | README/AGENTS/runbooks ordenados, rehearsal e prova no SHA final |
 
-Atualização documental desta branch concilia definição/inventário com o código F0 e preserva seus contratos de imagem/preflight/borda; **não conclui T10** enquanto serviços/gates T6–T9 e rehearsal definitivo não estiverem entregues.
+Atualização documental desta branch concilia definição/inventário com o código F0 e preserva seus contratos de imagem/preflight/borda; **não conclui T10** enquanto serviços/gates T7–T9 e rehearsal definitivo não estiverem entregues.
 
 ## Lacunas do caminho legado
 
@@ -69,9 +69,9 @@ Atualização documental desta branch concilia definição/inventário com o có
 
 F6 outbox pode resolver recuperação de **entregas commitadas**; não torna automaticamente crash-safe a geração anterior. Rollback para direct reintroduz suas limitações. Evolution continua bounded at-least-once, sem exatamente uma entrega remota garantida.
 
-## Plano pós-F0 aprovado — PLANEJADO, não implementado
+## Plano pós-F0 aprovado — T6 implementado; demais itens planejados
 
-Decisões aprovadas em 2026-11-07 orientam tickets futuros; não alteram defaults, código ou estado operacional desta base.
+Decisões aprovadas em 2026-11-07 orientam os itens abaixo. T6 está implementado no código; demais itens e ativação operacional permanecem pendentes. Defaults não foram alterados.
 
 | Decisão | Desenho aprovado para implementação/procedimento futuro | Limite/custo |
 | --- | --- | --- |
@@ -80,7 +80,7 @@ Decisões aprovadas em 2026-11-07 orientam tickets futuros; não alteram default
 | D9/T7 | Volume nomeado /app/storage compartilhado Rails/Sidekiq + Redis Chatwoot com volume/AOF everysec | Host único, ~1s de fila aceito em crash; dois volumes novos no backup F2, ainda ausentes no Compose |
 | D11/T8 | Deadline único no loader compartilhado, mesmo pool, MAX_EXECUTION_TIME nos SELECTs | 3s inicial proposto a medir; TTL existente; pool saturado gera503; cancelamento/half-open exige prova |
 | P3-R6/R7 | Allowlist versionada por serviço no Compose resolvido: mounts/tmpfs/configs/secrets/command/entrypoint/working_dir/PYTHONPATH | Exceção explícita ./ : /workspace do bootstrap (bind real `./:/workspace`); não protege contra host/Compose malicioso; ainda não implementada |
-| DOC/Onda 0 | Reaplicar edição conciliada sobre5908a94 antes de T6–T10 | Revisão humana de AGENTS + dois revisores, sem alteração de runtime |
+| DOC/Onda 0 | Conciliação histórica sobre5908a94; T6 implementado, T7–T10 pendentes | Revisão humana de AGENTS + dois revisores, sem alteração de runtime |
 
 ### Ondas de código e documentação futuras
 
@@ -91,9 +91,9 @@ Decisões aprovadas em 2026-11-07 orientam tickets futuros; não alteram default
 
 ### Fases operacionais futuras, cada uma com aprovação própria
 
-- **F1:** certificar SHA final, incluindo provas novas de T6–T10/P3; discovery recontada (746 é histórico, não contrato eterno); promover main por fast-forward.
+- **F1:** certificar SHA final, incluindo provas de T6 implementado e futuras entregas T7–T10/P3; discovery recontada (746 é histórico, não contrato eterno); promover main por fast-forward.
 - **F2–F3:** backup/restore/migration na cópia e configuração reconciliada; backup inclui os stores novos de T7 após implementação, preparo Chatwoot somente na cópia.
-- **F4:** stack dev sem lead, após T6/T7/T8 e F1–F3; chatwoot-prepare antes de Rails/Sidekiq. Não autoriza callback aberto.
+- **F4:** stack dev sem lead, com T6 implementado e após T7/T8 e F1–F3; chatwoot-prepare antes de Rails/Sidekiq. Não autoriza callback aberto.
 - **F5 + T9:** auth enforced, contratos/probes e gate antes de callbacks abertos. Auth não garante ledger nem entrega.
 - **F6:** cutover outbox + rollback drill, sem lead em direct.
 - **F6b nova:** rehearsal sintético isolado do scheduler → enabling→enabled na dev com atestação/frota/epochs e opt-in só do canary. Runbook atual limita-se a ambiente isolado; enable na dev exige aprovação própria.
