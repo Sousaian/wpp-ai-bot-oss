@@ -1,5 +1,9 @@
 """Parsed release/override invariants; image consumers cannot override code."""
 import os
+import json
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 import re
 import unittest
@@ -78,14 +82,76 @@ class ReleaseComposeTests(unittest.TestCase):
             self.assertIn("18 serviços", (ROOT / path).read_text())
         self.assertNotIn("docker compose exec chatwoot bundle exec rails db:chatwoot_prepare",
                          (ROOT / "AGENTS.md").read_text())
+
+    def test_chatwoot_operator_checks_behavior(self) -> None:
+        marker = "# Bash: subshell preserva shell interativo em caso de falha."
+        consumers = ["compose", "up", "-d", "--no-build", "chatwoot", "chatwoot-sidekiq"]
+        cases = [
+            (0, "exited 0", 0, 0), (2, "exited 0", 0, 0),
+            (1, "running 0", 0, 0), (1, "exited 23", 0, 0),
+            (1, "exited 0", 7, 0), (1, "exited 0", 0, 9),
+            (1, "exited 0", 0, 0),
+        ]
         for path in ("AGENTS.md", "docs/mapa-do-projeto/operacao-e-validacao.md"):
-            instructions = (ROOT / path).read_text()
-            self.assertIn('mapfile -t chatwoot_prepare_ids < <(docker compose ps -aq chatwoot-prepare)', instructions)
-            self.assertIn('if (( ${#chatwoot_prepare_ids[@]} != 1 )); then', instructions)
-            self.assertIn('docker wait "${chatwoot_prepare_ids[0]}" || exit 1', instructions)
-            self.assertIn("if [[ \"$chatwoot_prepare_state\" != 'exited 0' ]]; then", instructions)
-            self.assertIn('# Bash: subshell preserva shell interativo em caso de falha.\n(', instructions)
-            self.assertNotIn('"$(docker compose ps -aq chatwoot-prepare)"', instructions)
+            source = (ROOT / path).read_text()
+            self.assertEqual(source.count(marker), 1, "operator check anchor missing or ambiguous")
+            before, after = source.split(marker)
+            self.assertIn("```bash", before)
+            self.assertIn("```", after, "operator check fence not closed")
+            # Include ALL remaining lines in the fence, not just the subshell:
+            # moving the consumer up outside the guard must fail these cases.
+            snippet = marker + after.split("```", 1)[0]
+            with tempfile.TemporaryDirectory(prefix="chatwoot-contract-") as directory:
+                folder = Path(directory)
+                fake = folder / "docker"
+                fake.write_text("#!" + sys.executable + "\n" + r'''
+import json, os, sys
+from pathlib import Path
+args = sys.argv[1:]
+with Path(os.environ["T6_CALLS"]).open("a") as log:
+    log.write(json.dumps(args) + "\n")
+if args == ["compose", "ps", "-aq", "chatwoot-prepare"]:
+    for index in range(int(os.environ["T6_IDS"])):
+        print("synthetic-" + str(index))
+elif args == ["wait", "synthetic-0"]:
+    print("23")
+    sys.exit(int(os.environ["T6_WAIT_RC"]))
+elif args == ["inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", "synthetic-0"]:
+    print(os.environ["T6_STATE"])
+    sys.exit(int(os.environ["T6_INSPECT_RC"]))
+elif args != ["compose", "up", "-d", "--no-build", "chatwoot", "chatwoot-sidekiq"]:
+    sys.exit(99)
+''')
+                fake.chmod(0o755)
+                for ids, state, wait_rc, inspect_rc in cases:
+                    with self.subTest(path=path, ids=ids, state=state, wait_rc=wait_rc, inspect_rc=inspect_rc):
+                        calls = folder / "calls.jsonl"
+                        calls.write_text("")
+                        environment = os.environ | {
+                            "PATH": str(folder) + os.pathsep + os.defpath,
+                            "T6_CALLS": str(calls), "T6_IDS": str(ids), "T6_STATE": state,
+                            "T6_WAIT_RC": str(wait_rc), "T6_INSPECT_RC": str(inspect_rc),
+                        }
+                        result = subprocess.run(["bash", "-c", snippet], env=environment,
+                                                capture_output=True, text=True, timeout=10)
+                        successful = ids == 1 and state == "exited 0" and wait_rc == inspect_rc == 0
+                        self.assertEqual(result.returncode == 0, successful, result.stderr)
+                        recorded = [json.loads(line) for line in calls.read_text().splitlines()]
+                        ups = [call for call in recorded if call[:2] == ["compose", "up"]]
+                        self.assertEqual(ups, [consumers] if successful and path != "AGENTS.md" else [])
+                        waits = [i for i, call in enumerate(recorded) if call[0] == "wait"]
+                        inspections = [i for i, call in enumerate(recorded) if call[0] == "inspect"]
+                        if ids != 1:
+                            self.assertEqual(waits, [])
+                            self.assertEqual(inspections, [])
+                        else:
+                            self.assertEqual(len(waits), 1)
+                            if wait_rc:
+                                self.assertEqual(inspections, [])
+                            else:
+                                self.assertEqual(len(inspections), 1)
+                                self.assertLess(waits[0], inspections[0])
+        self.assertEqual(len(cases), 7)
 
     def test_dev_override_restores_only_code_binds(self) -> None:
         override = yaml.safe_load((ROOT / "docker-compose.dev.yml").read_text())
