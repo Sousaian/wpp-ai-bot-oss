@@ -55,7 +55,7 @@ Merge não significa feature ativada, stack implantada ou E2E concluído. [Estad
 | Containers/borda | Docker Engine, Compose e Nginx |
 | Painel Evolution | Imagem `evoapicloud/evolution-manager`, não frontend próprio do repo |
 
-Versões vêm de `app/requirements.in`, `app/requirements.lock`, `app/Dockerfile` e `docker-compose.yml`, não de containers inspecionados. **17 serviços declarados**, incluindo profiles de CLI e migration one-shot. [Serviços, imagens e volumes](docs/mapa-do-projeto/operacao-e-validacao.md).
+Versões vêm de `app/requirements.in`, `app/requirements.lock`, `app/Dockerfile` e `docker-compose.yml`, não de containers inspecionados. **18 serviços declarados**, incluindo profiles de CLI e migrations one-shot de MySQL/Chatwoot. [Serviços, imagens e volumes](docs/mapa-do-projeto/operacao-e-validacao.md).
 
 ## Fluxo de atendimento
 
@@ -184,6 +184,10 @@ CI no GitHub Actions (`.github/workflows/ci.yml`): em cada PR e push na `main` r
 ## Fora da entrega atual
 
 Portal multi-empresa, tela de login, SSO e "esqueci a senha" não estão disponíveis. Calendar, agendamentos, CRM, broadcast, WhatsApp multimídia e billing automático exigem escopo/aprovação próprios. Não incluí-los como efeito lateral de hardening ou documentação.
+
+Chatwoot → `chatwoot-prepare` prepara schema antes da primeira partida de Rails/Sidekiq.
+Atualizações exigem parada explícita dos consumidores e backup antes de migração;
+[procedimento e limites](docs/mapa-do-projeto/operacao-e-validacao.md#preparação-do-banco-chatwoot).
 
 ## Endpoints da API (app)
 

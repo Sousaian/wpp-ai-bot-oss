@@ -45,6 +45,40 @@ class ReleaseComposeTests(unittest.TestCase):
         for variable in ("NGINX_BIND_ADDRESS:-127.0.0.1", "NGINX_HTTP_PORT:-80", "NGINX_HTTPS_PORT:-443"):
             self.assertIn("${" + variable + "}", source)
 
+    def test_chatwoot_prepare_gates_consumers(self) -> None:
+        config = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
+        services = config["services"]
+        self.assertEqual(len(services), 18)
+        prepare = services["chatwoot-prepare"]
+        self.assertEqual(prepare["command"], ["bundle", "exec", "rails", "db:chatwoot_prepare"])
+        self.assertEqual(prepare["restart"], "no")
+        self.assertNotIn("ports", prepare)
+        self.assertNotIn("profiles", prepare)
+        self.assertNotIn("healthcheck", prepare)
+        self.assertEqual(prepare["networks"], ["wpp-net"])
+        self.assertEqual(prepare["depends_on"], {
+            "chatwoot-postgres": {"condition": "service_healthy"},
+            "chatwoot-redis": {"condition": "service_started"},
+        })
+        self.assertIs(prepare["environment"], config["x-chatwoot-environment"])
+        self.assertIn("@chatwoot-postgres/chatwoot_production", prepare["environment"]["DATABASE_URL"])
+        redaction = ("./chatwoot/config/initializers/wpp_phone_log_redaction.rb:"
+                     "/app/config/initializers/wpp_phone_log_redaction.rb:ro")
+        self.assertEqual(prepare["volumes"], [redaction])
+        for name in ("chatwoot", "chatwoot-sidekiq"):
+            with self.subTest(service=name):
+                consumer = services[name]
+                self.assertEqual(consumer["image"], prepare["image"])
+                self.assertIs(consumer["environment"], prepare["environment"])
+                self.assertEqual(consumer["volumes"], prepare["volumes"])
+                self.assertEqual(consumer["depends_on"], prepare["depends_on"] | {
+                    "chatwoot-prepare": {"condition": "service_completed_successfully"},
+                })
+        for path in ("AGENTS.md", "README.md", "docs/mapa-do-projeto/operacao-e-validacao.md"):
+            self.assertIn("18 serviços", (ROOT / path).read_text())
+        self.assertNotIn("docker compose exec chatwoot bundle exec rails db:chatwoot_prepare",
+                         (ROOT / "AGENTS.md").read_text())
+
     def test_dev_override_restores_only_code_binds(self) -> None:
         override = yaml.safe_load((ROOT / "docker-compose.dev.yml").read_text())
         self.assertEqual(set(override["services"]), set(CODE_SERVICES))

@@ -88,7 +88,7 @@ Não logar chave, bearer, signing secret, keyring, payload de conversa ou dump d
 
 ### 3.1 Containers Docker
 
-Compose principal declara **17 serviços**. Nome Redis da Evolution é `redis`; `evolution_redis` é volume. Painel Evolution é imagem externa, não frontend React mantido neste repo.
+Compose principal declara **18 serviços**. Nome Redis da Evolution é `redis`; `evolution_redis` é volume. Painel Evolution é imagem externa, não frontend React mantido neste repo.
 
 | Serviço | Tecnologia/referência nesta base F0 | Responsabilidade |
 | --- | --- | --- |
@@ -103,6 +103,7 @@ Compose principal declara **17 serviços**. Nome Redis da Evolution é `redis`; 
 | `evolution-postgres` | `postgres:15` + digest | Dados internos Evolution |
 | `redis` | `redis:latest` + digest | Cache Evolution; volume e AOF |
 | `frontend` | `evoapicloud/evolution-manager:latest` + digest | Painel Evolution |
+| `chatwoot-prepare` | Mesmo digest Chatwoot | Preparação one-shot do schema antes dos consumidores |
 | `chatwoot` / `chatwoot-sidekiq` | Chatwoot `v4.17.1` + digest | Rails / filas e callbacks |
 | `chatwoot-postgres` | `pgvector/pgvector:pg15` + digest | Banco Chatwoot |
 | `chatwoot-redis` | `redis:7-alpine` + digest | Filas/cache Chatwoot |
@@ -2289,6 +2290,12 @@ cita a classe de causa do mapa de findings do épico.
 
 ## 17. Comandos de Setup e Verificação
 
+Preparação Chatwoot: instalação nova executa `chatwoot-prepare` no `up` padrão;
+Rails/Sidekiq aguardam exit 0. Atualização exige parar consumidores e backup
+Postgres antes de migrar entre versões. Reexecutar após troca de pin, restauração
+ou volume novo. `depends_on` não para/reinicia consumidores já em execução.
+Procedimento e limites → [operação Chatwoot](docs/mapa-do-projeto/operacao-e-validacao.md#preparação-do-banco-chatwoot).
+
 ### R5 — build certificado e recibo local
 
 P2-R5: clean_head recusa flags de índice que ocultam alterações: qualquer tag
@@ -2446,8 +2453,9 @@ docker compose down -v
 # Use o nome real definido em MYSQL_DATABASE; no ambiente atual de exemplo: wpp_bot-f5
 docker compose exec db mysql -u root -p wpp_bot-f5
 
-# Chatwoot: primeira inicialização
-docker compose exec chatwoot bundle exec rails db:chatwoot_prepare
+# Chatwoot: instalação nova → up executa chatwoot-prepare antes de Rails/Sidekiq.
+# Conferir conclusão (ExitCode deve ser 0):
+docker inspect --format '{{.State.ExitCode}}' "$(docker compose ps -aq chatwoot-prepare)"
 ```
 
 ---
