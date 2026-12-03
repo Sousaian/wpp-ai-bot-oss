@@ -323,10 +323,27 @@ services:
       timeout: 5s
       retries: 10
 
+  chatwoot-prepare:
+    image: chatwoot/chatwoot:v4.17.1@sha256:18f280a63070073c7588164eed31303cc788123d899733e54aeec4c39d1d8dd9
+    command: ["bundle", "exec", "rails", "db:chatwoot_prepare"]
+    depends_on:
+      chatwoot-postgres:
+        condition: service_healthy
+      chatwoot-redis:
+        condition: service_started
+    environment: *chatwoot-environment
+    volumes:
+      - ./chatwoot/config/initializers/wpp_phone_log_redaction.rb:/app/config/initializers/wpp_phone_log_redaction.rb:ro
+    networks:
+      - wpp-net
+    restart: "no"
+
   chatwoot:
     image: chatwoot/chatwoot:v4.17.1@sha256:18f280a63070073c7588164eed31303cc788123d899733e54aeec4c39d1d8dd9
     command: ["bundle", "exec", "rails", "s", "-p", "3000", "-b", "0.0.0.0"]
     depends_on:
+      chatwoot-prepare:
+        condition: service_completed_successfully
       chatwoot-postgres:
         condition: service_healthy
       chatwoot-redis:
@@ -342,6 +359,8 @@ services:
     image: chatwoot/chatwoot:v4.17.1@sha256:18f280a63070073c7588164eed31303cc788123d899733e54aeec4c39d1d8dd9
     command: ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml"]
     depends_on:
+      chatwoot-prepare:
+        condition: service_completed_successfully
       chatwoot-postgres:
         condition: service_healthy
       chatwoot-redis:

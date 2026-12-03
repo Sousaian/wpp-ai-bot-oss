@@ -34,7 +34,8 @@ Ainda não é um serviço pronto para várias empresas. Usuários, papéis fixos
 | Scheduler de inbox, geração fora de locks, typing e opt-in | Implementados, desligados por default; ativação exige gates próprios |
 | Retenção, compatibilidade de réplicas e shutdown com prazo | Implementados até PR #13 |
 | Imagens imutáveis, pins adicionais, preflight e bloqueio público do CRUD | F0 integrado/certificado em `5908a94`; deploy/ativação continuam separados |
-| Preparação/persistência Chatwoot, prazo total de readiness e procedimento de release | Hardening complementar planejado |
+| Preparação Chatwoot (T6) | Implementada no Compose; sem deploy/ativação autorizados |
+| Persistência Chatwoot (T7), prazo total de readiness e procedimento de release | Hardening complementar planejado |
 | Login da API: sessão, tokens de serviço, RBAC fixo, TOTP admin, auditoria | Implementado (empresa única, só API); Nginx não expõe `/auth` |
 | Painel/portal multi-empresa | Planejamento separado |
 | E2E do release com WhatsApp pareado e LLM real | Pendente de autorização/setup operacional |
@@ -55,7 +56,7 @@ Merge não significa feature ativada, stack implantada ou E2E concluído. [Estad
 | Containers/borda | Docker Engine, Compose e Nginx |
 | Painel Evolution | Imagem `evoapicloud/evolution-manager`, não frontend próprio do repo |
 
-Versões vêm de `app/requirements.in`, `app/requirements.lock`, `app/Dockerfile` e `docker-compose.yml`, não de containers inspecionados. **17 serviços declarados**, incluindo profiles de CLI e migration one-shot. [Serviços, imagens e volumes](docs/mapa-do-projeto/operacao-e-validacao.md).
+Versões vêm de `app/requirements.in`, `app/requirements.lock`, `app/Dockerfile` e `docker-compose.yml`, não de containers inspecionados. **18 serviços declarados**, incluindo profiles de CLI e migrations one-shot de MySQL/Chatwoot. [Serviços, imagens e volumes](docs/mapa-do-projeto/operacao-e-validacao.md).
 
 ## Fluxo de atendimento
 
@@ -92,7 +93,7 @@ Diagrama de integrações, não de uma única transação:
 - Evolution tem entrega bounded at-least-once: ACK perdido pode produzir duplicata, sem promessa de exactly-once remoto.
 - Soft limit não é reserva estrita de orçamento; medição não implementa cobrança automática.
 
-Plano pós-F0 aprovado em 2026-11-07, **planejado e não implementado**: Onda 0 documentação → T6/T7 + T8 → T9 + allowlist P3 → T10 → F1–F8 com F6b scheduler. D10 prevê scheduler antes de tráfego comercial; F6 exige outbox para lead real; D9 prevê storage/AOF Chatwoot e D11 deadline único de readiness. Defaults permanecem inalterados. [Decisões e gates](docs/mapa-do-projeto/estado-e-roadmap.md).
+Plano pós-F0 aprovado em 2026-11-07, **T6 implementado; T7–T10 e ativação operacional pendentes**: Onda 0 documentação → T6/T7 + T8 → T9 + allowlist P3 → T10 → F1–F8 com F6b scheduler. D10 prevê scheduler antes de tráfego comercial; F6 exige outbox para lead real; D9 prevê storage/AOF Chatwoot e D11 deadline único de readiness. Defaults permanecem inalterados. [Decisões e gates](docs/mapa-do-projeto/estado-e-roadmap.md).
 
 ## Navegação
 
@@ -115,6 +116,10 @@ Desenvolvimento exige Git, Docker Engine, Docker Compose v2 (`docker compose ver
 Release usa código da imagem e pins de infraestrutura por digest. Seis serviços Python compartilham `${COMPOSE_PROJECT_NAME:?}-app:${DELIVERY_WORKER_CODE_VERSION:?}`; somente `app` declara build. ARG, arquivo baked, label e env precisam coincidir; mismatch recusa startup. Bind de código só no override dev explícito e não atesta código release. `COMPOSE_PROJECT_NAME` obrigatório, rede/volumes por projeto e Nginx com bind default `127.0.0.1`.
 
 Templates: [.env.example](.env.example) e [app/.env.example](app/.env.example). Contêm placeholders públicos: não são configuração pronta nem devem substituir `.env` existente. `OPENROUTER_API_KEY` é segredo runtime; não confundir com ferramentas de desenvolvimento ou OpenAI nativa da Evolution.
+
+Chatwoot → `chatwoot-prepare` prepara schema antes da primeira partida de Rails/Sidekiq.
+Atualizações exigem parada explícita dos consumidores e backup antes de migração;
+[procedimento e limites](docs/mapa-do-projeto/operacao-e-validacao.md#preparação-do-banco-chatwoot).
 
 ## Desenvolvimento local (HTTP-only, não certificado)
 
@@ -159,8 +164,8 @@ Novo host/recibo perdido → rebuild certificado, nunca adoção só por tag/lab
 
 Contrato e limites: [AGENTS.md §9/§17](AGENTS.md#17-comandos-de-setup-e-verificação).
 Operação/cutover: [entrega durável](docs/durable-delivery-runbook.md) e
-[scheduler de inbox](docs/inbox-scheduler-runbook.md). Este guia não implementa
-T6–T10 nem autoriza deploy operacional.
+[scheduler de inbox](docs/inbox-scheduler-runbook.md). T6 está implementado no código;
+T7–T10 permanecem pendentes. Este guia não autoriza deploy/ativação operacional.
 
 [Preflight](scripts/release_preflight.sh) verifica candidato/config/imagem em modo somente leitura. Recusa seletores `COMPOSE_*` não allowlisted e override automático; não aceita o override dev como modelo release. Não fazer sourcing do candidato nem publicar saída direta de `docker compose config`. O preflight não substitui backup, bootstrap ou validação remota.
 

@@ -4,7 +4,7 @@ Base `main` = `dev` = `5908a94`, snapshot de 2026-11-09. F0 integrado via PR #14
 
 ## Serviços e imagens do Compose principal
 
-Fonte: [docker-compose.yml](../../docker-compose.yml). **17 serviços declarados**; profiles/one-shot não equivalem a 17 containers permanentes.
+Fonte: [docker-compose.yml](../../docker-compose.yml). **18 serviços declarados**; profiles/one-shot não equivalem a 18 containers permanentes.
 
 | Serviço | Imagem/build nesta base | Profile/condição |
 | --- | --- | --- |
@@ -22,11 +22,78 @@ Fonte: [docker-compose.yml](../../docker-compose.yml). **17 serviços declarados
 | `evolution-postgres` | `postgres:15` + digest | Banco Evolution |
 | `chatwoot-redis` | `redis:7-alpine` + digest | Filas/cache Chatwoot; persistência gerenciada ainda incompleta |
 | `chatwoot-postgres` | `pgvector/pgvector:pg15` + digest | Banco Chatwoot |
+| `chatwoot-prepare` | Mesmo digest Chatwoot | Preparação one-shot do schema; restart no |
 | `chatwoot` | `chatwoot/chatwoot:v4.17.1` + digest | Rails |
 | `chatwoot-sidekiq` | Mesmo digest Chatwoot | Worker |
 | `nginx` | `nginx:alpine` + digest | Portas host parametrizadas, bind default loopback |
 
 Imagens externas do Compose principal usam tag+digest linux/amd64. `latest@sha256:…` continua pinado por conteúdo; não é tag flutuante. Digests completos são fonte do Compose, não cópia concorrente neste mapa. Stack provider-auth-validation é distinta; não inferir que todo Compose auxiliar compartilha todos os pins do release principal.
+
+### Preparação do banco Chatwoot
+
+Instalação nova: após build/preflight aprovados, `docker compose up -d --no-build`
+executa `chatwoot-prepare` com o mesmo digest, ambiente e initializer de redação
+Rails/Sidekiq. Postgres deve estar healthy; Redis started é mantido por paridade
+com a stack de validação (não é prova de readiness). Rails/Sidekiq só iniciam após
+`service_completed_successfully`; exit não zero bloqueia a partida.
+
+Na imagem pinada v4.17.1, `lib/tasks/db_enhancements.rake` define
+`db:chatwoot_prepare`: sem `ar_internal_metadata`, carrega schema Ruby e seeds;
+depois executa migrations. `ActiveRecord::NoDatabaseError` invoca `db:setup`.
+Postgres saudável sozinho não atesta schema pronto.
+
+Atualização, restauração de backup ou volume novo: reexecutar prepare.
+Mudança de pin/imagem Chatwoot exige preparação e validação antes de liberar
+consumidores. Migração entre versões exige backup prévio do volume
+`chatwoot_pg_data`, restauração testada e janela de manutenção; não é rollback
+seguro simplesmente voltar ao digest antigo após alterar schema.
+
+```bash
+# Parar consumidores ANTES da migração; não depender de depends_on para isso.
+docker compose stop chatwoot chatwoot-sidekiq
+# Antes de trocar versão: fazer backup consistente de chatwoot_pg_data e testar restauração.
+# Após selecionar o pin aprovado e executar os gates de release:
+docker compose up -d --no-build chatwoot-prepare
+# Bash: subshell preserva shell interativo em caso de falha.
+(
+  mapfile -t chatwoot_prepare_ids < <(docker compose ps -aq chatwoot-prepare)
+  if (( ${#chatwoot_prepare_ids[@]} != 1 )); then
+    printf '%s\n' 'chatwoot-prepare: expected exactly one container' >&2
+    exit 1
+  fi
+  # wait aguarda término; seu stdout contém o exit code do container.
+  docker wait "${chatwoot_prepare_ids[0]}" || exit 1
+  chatwoot_prepare_state=$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "${chatwoot_prepare_ids[0]}") || exit 1
+  printf '%s\n' "$chatwoot_prepare_state"
+  if [[ "$chatwoot_prepare_state" != 'exited 0' ]]; then
+    printf '%s\n' 'chatwoot-prepare: expected exited 0; consumers remain stopped' >&2
+    exit 1
+  fi
+  # Gate aprovado; este up reexecuta prepare novamente:
+  docker compose up -d --no-build chatwoot chatwoot-sidekiq
+)
+```
+
+O `up` final dos consumidores reexecuta prepare; reexecução é esperada e
+idempotente na mesma versão. Inspeção manual anterior é checagem do operador,
+não dispensa o gate do próximo `up`.
+
+Falha na instalação nova também impede partida do Nginx: dependência existente
+`nginx → chatwoot → chatwoot-prepare`. Borda do app fica indisponível até resolver
+a falha. Stack já em execução não tem Nginx parado por `depends_on`.
+
+Falha → manter consumidores parados; revisar `docker compose logs chatwoot-prepare`
+sem publicar dados sensíveis. Corrigir causa e reexecutar o one-shot; nunca
+contornar gate com `--no-deps` na partida dos consumidores.
+
+Comportamento observado no Compose v5.8.0: segundo `up -d` dos consumidores
+reexecutou prepare já `exited (0)`; Rails/Sidekiq já em execução conservaram
+`StartedAt`. Isso não constitui coordenação de atualização: `depends_on` não
+para/reinicia consumidores em execução. Prepare pode rodar em paralelo a eles
+se não forem parados explicitamente. Reexecução na mesma versão preservou registro
+sintético; upgrade entre versões NÃO VERIFICADO (histórico público não contém
+pin anterior suportado). Boot da task com banco já preparado também concluiu sem
+Redis; dependência started permanece conservadora, não afirma necessidade de Redis.
 
 ## Imagem Python e identidade
 

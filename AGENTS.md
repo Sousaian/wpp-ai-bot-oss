@@ -16,7 +16,7 @@ Vigência: 2026-11-19. Valem para pessoas e agentes (Traycer, Codex, Claude e ou
 4. **Licença:** Apache-2.0. Mantenha `LICENSE` e `NOTICE`. Nova dependência exige licença compatível com redistribuição Apache-2.0 (permissivas preferidas); dependência copyleft forte embutida no processo exige aprovação explícita. Serviços externos (Evolution, Chatwoot, MySQL) continuam sob as próprias licenças.
 5. **Posicionamento:** plataforma open source e self-hosted. Não reintroduzir linguagem de produto B2B/SaaS comercial nem roadmap comercial privado na documentação pública.
 6. **Arquitetura e compatibilidade:** persistir sessões em MySQL; atribuição e disponibilidade de atendentes ficam no Chatwoot. Preservar contratos dos modos direct, outbox e scheduler. Não retirar tabelas, campos ou valores de enum de compatibilidade sem migração explícita e auditada, com backup, restauração testada e validação em MySQL novo e existente. Coordenar SQL, ORM, API e testes conforme §5.6.
-7. **Testes obrigatórios antes de PR:** suíte completa `python -m unittest discover` com MySQL 8.0 descartável em rede interna (credenciais sintéticas), sem falhas. Linha de base atual: **833 testes OK**. Mudança de contrato de documentação atualiza o teste correspondente no mesmo PR. Testes que pulam por falta de MySQL não contam como aprovação.
+7. **Testes obrigatórios antes de PR:** suíte completa `python -m unittest discover` com MySQL 8.0 descartável em rede interna (credenciais sintéticas), sem falhas. Linha de base atual: **835 testes OK**. Mudança de contrato de documentação atualiza o teste correspondente no mesmo PR. Testes que pulam por falta de MySQL não contam como aprovação.
 8. **Planejamento interno** (tickets, specs, revisões e evidências) fica fora do repositório. A documentação pública resume decisões e estado sem depender desses artefatos.
 
 ## 1. Contexto do Projeto
@@ -88,7 +88,7 @@ Não logar chave, bearer, signing secret, keyring, payload de conversa ou dump d
 
 ### 3.1 Containers Docker
 
-Compose principal declara **17 serviços**. Nome Redis da Evolution é `redis`; `evolution_redis` é volume. Painel Evolution é imagem externa, não frontend React mantido neste repo.
+Compose principal declara **18 serviços**. Nome Redis da Evolution é `redis`; `evolution_redis` é volume. Painel Evolution é imagem externa, não frontend React mantido neste repo.
 
 | Serviço | Tecnologia/referência nesta base F0 | Responsabilidade |
 | --- | --- | --- |
@@ -103,6 +103,7 @@ Compose principal declara **17 serviços**. Nome Redis da Evolution é `redis`; 
 | `evolution-postgres` | `postgres:15` + digest | Dados internos Evolution |
 | `redis` | `redis:latest` + digest | Cache Evolution; volume e AOF |
 | `frontend` | `evoapicloud/evolution-manager:latest` + digest | Painel Evolution |
+| `chatwoot-prepare` | Mesmo digest Chatwoot | Preparação one-shot do schema antes dos consumidores |
 | `chatwoot` / `chatwoot-sidekiq` | Chatwoot `v4.17.1` + digest | Rails / filas e callbacks |
 | `chatwoot-postgres` | `pgvector/pgvector:pg15` + digest | Banco Chatwoot |
 | `chatwoot-redis` | `redis:7-alpine` + digest | Filas/cache Chatwoot |
@@ -2084,7 +2085,7 @@ Testes/simulações e homologações históricas não provam WhatsApp pareado, b
 
 ## 12. Status das Fases e Próximos Passos
 
-Snapshot de código: **2026-11-09**, `main` = `dev` = `5908a94`; PR #14 integrado, main promovida por fast-forward, certificação integrada p55 aceita. A edição documental atual é Onda 0, não implementação das ondas seguintes.
+Snapshot de código: **2026-11-09**, `main` = `dev` = `5908a94`; PR #14 integrado, main promovida por fast-forward, certificação integrada p55 aceita. Referência histórica F0; T6 agora implementa preparação automática do banco Chatwoot, sem deploy/ativação operacional.
 
 | Frente | Estado na base `5908a94` |
 | --- | --- |
@@ -2092,12 +2093,13 @@ Snapshot de código: **2026-11-09**, `main` = `dev` = `5908a94`; PR #14 integrad
 | Outbox e scheduler | Implementados; direct/dispatch off e scheduler/processor off continuam defaults |
 | Shutdown/retention/replica compatibility | Implementados, incluindo PR #13 |
 | F0-T1–T4 | Integrados via PR #14, gates no SHA integrado aceitos em p55 |
-| T6–T10 e allowlist P3-R6/R7 | Planejados no plano pós-F0 aprovado em 2026-11-07; não implementados/ativos nesta base |
+| T6 | Preparação Chatwoot implementada no Compose; upgrade entre versões não verificado, sem deploy autorizado |
+| T7–T10 e allowlist P3-R6/R7 | Planejados no plano pós-F0 aprovado em 2026-11-07; não implementados/ativos |
 | FU-R1/FU-R2/FU-R3 | Lacunas do legado permanecem; estratégia aprovada para o release comercial abaixo, ainda não executada |
 | Portal multi-empresa | Planejamento separado, sem Models/API de usuários/empresas |
 | WhatsApp pareado + LLM real + observação | Gates operacionais pendentes de aprovação/setup |
 
-### 12.1 Plano pós-F0 aprovado — PLANEJADO, não entregue
+### 12.1 Plano pós-F0 aprovado — T6 implementado, demais gates pendentes
 
 - **D10:** adotar o scheduler existente antes de tráfego comercial; legado somente bootstrap/rollback sem lead real. Exige rehearsal, frota/epochs e opt-in por agente; nenhuma flag foi ativada por esta decisão.
 - **FU-R2/F6:** outbox obrigatório para lead real; rollback para direct exige ingress congelado. Outbox sozinho não corrige gasto pré-commit/locks da geração não agendada.
@@ -2108,10 +2110,10 @@ Snapshot de código: **2026-11-09**, `main` = `dev` = `5908a94`; PR #14 integrad
 ### 12.2 Ordem planejada e gates separados
 
 1. Onda 0: conciliar estes oito documentos sobre `5908a94`; revisão humana de AGENTS e dois revisores antes de PR/integração em dev.
-2. Onda 1: T6 + T7 (um PR, dois commits) e T8 (PR próprio); superfícies disjuntas, dois revisores por PR. Nenhuma dessas implementações faz parte desta documentação.
-3. Onda 2: T9, gate próprio de abertura de ingress; allowlist P3 depois de T6/T7. Auth enforced não garante entrega nem ledger.
+2. Onda 1: T6 implementado separadamente no código; T7/T8 pendentes, superfícies disjuntas e dois revisores por PR. Sem deploy autorizado.
+3. Onda 2: T9, gate próprio de abertura de ingress; allowlist P3 com T6 implementado e após T7. Auth enforced não garante entrega nem ledger.
 4. Onda 3: T10, procedimento único/rehearsals, sem comandos fictícios; então F1 certifica o SHA final e promove main sob autorização própria.
-5. F2–F5: backup/restore/migration na cópia, configuração, stack privada sem lead e auth enforced. T7 amplia backup; T6 deve preparar Chatwoot antes dos consumidores.
+5. F2–F5: backup/restore/migration na cópia, configuração, stack privada sem lead e auth enforced. T7 ainda deve ampliar backup; T6 implementado prepara Chatwoot antes dos consumidores.
 6. F6: cutover outbox + rollback drill; **F6b novo, planejado:** rehearsal sintético isolado do scheduler → enable na dev com attestation/frota/epochs e opt-in só do canary. Runbook atual limita-se a ambiente isolado; ativação na dev exige aprovação própria.
 7. F7: E1–E10 no canary opted-in, incluindo crash durante geração → outcome_unknown → resolução auditada. D5 (número e teto de gasto) deve ser decidida antes; canary não é tráfego comercial.
 8. F8: observação inclui quarentena e unknown usage; D6 (janela) antes dessa fase. Tráfego comercial exige F7/F8 e todos os agentes comerciais opted-in, além de backup T7. VPS pública, portal/RBAC e remoção de direct seguem escopos próprios.
@@ -2289,6 +2291,12 @@ cita a classe de causa do mapa de findings do épico.
 
 ## 17. Comandos de Setup e Verificação
 
+Preparação Chatwoot: instalação nova executa `chatwoot-prepare` no `up` padrão;
+Rails/Sidekiq aguardam exit 0. Atualização exige parar consumidores e backup
+Postgres antes de migrar entre versões. Reexecutar após troca de pin, restauração
+ou volume novo. `depends_on` não para/reinicia consumidores já em execução.
+Procedimento e limites → [operação Chatwoot](docs/mapa-do-projeto/operacao-e-validacao.md#preparação-do-banco-chatwoot).
+
 ### R5 — build certificado e recibo local
 
 P2-R5: clean_head recusa flags de índice que ocultam alterações: qualquer tag
@@ -2446,8 +2454,24 @@ docker compose down -v
 # Use o nome real definido em MYSQL_DATABASE; no ambiente atual de exemplo: wpp_bot-f5
 docker compose exec db mysql -u root -p wpp_bot-f5
 
-# Chatwoot: primeira inicialização
-docker compose exec chatwoot bundle exec rails db:chatwoot_prepare
+# Chatwoot: instalação nova → up executa chatwoot-prepare antes de Rails/Sidekiq.
+# Conferir conclusão (ExitCode deve ser 0):
+# Bash: subshell preserva shell interativo em caso de falha.
+(
+  mapfile -t chatwoot_prepare_ids < <(docker compose ps -aq chatwoot-prepare)
+  if (( ${#chatwoot_prepare_ids[@]} != 1 )); then
+    printf '%s\n' 'chatwoot-prepare: expected exactly one container' >&2
+    exit 1
+  fi
+  # wait aguarda término; seu stdout contém o exit code do container.
+  docker wait "${chatwoot_prepare_ids[0]}" || exit 1
+  chatwoot_prepare_state=$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "${chatwoot_prepare_ids[0]}") || exit 1
+  printf '%s\n' "$chatwoot_prepare_state"
+  if [[ "$chatwoot_prepare_state" != 'exited 0' ]]; then
+    printf '%s\n' 'chatwoot-prepare: expected exited 0; consumers remain stopped' >&2
+    exit 1
+  fi
+)
 ```
 
 ---

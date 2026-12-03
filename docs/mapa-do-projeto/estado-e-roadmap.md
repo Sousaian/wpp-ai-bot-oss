@@ -41,21 +41,21 @@ Origem F0 `8a902a3` aprovada por A R6 e B R7; merge PR #14 em `5908a94`, tree id
 | T3 | Paridade de templates, preflight candidato/config/imagem/recibo, controle env/override e prova Compose real |
 | T4 | Allowlist exata Nginx; CRUD e demais caminhos não permitidos negados sem upstream |
 
-T5 já estava em main via PR #13. F0 não ativa outbox/scheduler, não prepara automaticamente banco Chatwoot principal, não adiciona persistência completa das filas/uploads nem deadline total de readiness.
+T5 já estava em main via PR #13. F0 não ativa outbox/scheduler nem adiciona persistência completa das filas/uploads ou deadline total de readiness. T6 agora prepara automaticamente banco Chatwoot principal antes dos consumidores, sem autorizar deploy/ativação.
 
 `requirements.lock`, builder canônico `release_build.sh`, preflight, recibo git-blobs-v1/Image ID, guards de índice/sparse-checkout e mounts Python/configs/secrets existem em main. Limite: contrato R5 não é atestação contra host malicioso nem allowlist completa de startup/mounts fora de /app; P3-R6/R7 continuam pendentes no plano abaixo.
 
-## Hardening complementar planejado
+## Hardening complementar — implementação e pendências
 
 | Item | Lacuna | Gate/prova esperada |
 | --- | --- | --- |
-| F0-T6 | Chatwoot principal sem barreira de preparo | Prepare antes Rails/Sidekiq, fresh/upgrade/idempotência, falha bloqueia consumidores |
+| F0-T6 | Barreira de preparo implementada no Compose principal | Fresh/reexecução na mesma versão e falha bloqueante verificados; upgrade entre versões não verificado, sem deploy autorizado |
 | F0-T7 | Filas/uploads sem stores gerenciados completos | D9 aprovada; implementar volume /app/storage compartilhado + Redis AOF everysec, recriação/restore e callback/upload sintéticos |
 | F0-T8 | Readiness sem deadline total/coalescing completo | D11 aprovada; loader com deadline único no mesmo pool + MAX_EXECUTION_TIME, DB/pool/half-open lentos → 503 limitado |
 | F0-T9 | Gate verificável para abertura de callbacks | Bootstrap privado, enforced/contratos/frescor e prova da borda efetiva |
 | F0-T10 | Procedimento de release/evidência fragmentado | README/AGENTS/runbooks ordenados, rehearsal e prova no SHA final |
 
-Atualização documental desta branch concilia definição/inventário com o código F0 e preserva seus contratos de imagem/preflight/borda; **não conclui T10** enquanto serviços/gates T6–T9 e rehearsal definitivo não estiverem entregues.
+Atualização documental desta branch concilia definição/inventário com o código F0 e preserva seus contratos de imagem/preflight/borda; **não conclui T10** enquanto serviços/gates T7–T9 e rehearsal definitivo não estiverem entregues.
 
 ## Lacunas do caminho legado
 
@@ -69,9 +69,9 @@ Atualização documental desta branch concilia definição/inventário com o có
 
 F6 outbox pode resolver recuperação de **entregas commitadas**; não torna automaticamente crash-safe a geração anterior. Rollback para direct reintroduz suas limitações. Evolution continua bounded at-least-once, sem exatamente uma entrega remota garantida.
 
-## Plano pós-F0 aprovado — PLANEJADO, não implementado
+## Plano pós-F0 aprovado — T6 implementado; demais itens planejados
 
-Decisões aprovadas em 2026-11-07 orientam tickets futuros; não alteram defaults, código ou estado operacional desta base.
+Decisões aprovadas em 2026-11-07 orientam os itens abaixo. T6 está implementado no código; demais itens e ativação operacional permanecem pendentes. Defaults não foram alterados.
 
 | Decisão | Desenho aprovado para implementação/procedimento futuro | Limite/custo |
 | --- | --- | --- |
@@ -80,20 +80,20 @@ Decisões aprovadas em 2026-11-07 orientam tickets futuros; não alteram default
 | D9/T7 | Volume nomeado /app/storage compartilhado Rails/Sidekiq + Redis Chatwoot com volume/AOF everysec | Host único, ~1s de fila aceito em crash; dois volumes novos no backup F2, ainda ausentes no Compose |
 | D11/T8 | Deadline único no loader compartilhado, mesmo pool, MAX_EXECUTION_TIME nos SELECTs | 3s inicial proposto a medir; TTL existente; pool saturado gera503; cancelamento/half-open exige prova |
 | P3-R6/R7 | Allowlist versionada por serviço no Compose resolvido: mounts/tmpfs/configs/secrets/command/entrypoint/working_dir/PYTHONPATH | Exceção explícita ./ : /workspace do bootstrap (bind real `./:/workspace`); não protege contra host/Compose malicioso; ainda não implementada |
-| DOC/Onda 0 | Reaplicar edição conciliada sobre5908a94 antes de T6–T10 | Revisão humana de AGENTS + dois revisores, sem alteração de runtime |
+| DOC/Onda 0 | Conciliação histórica sobre5908a94; T6 implementado, T7–T10 pendentes | Revisão humana de AGENTS + dois revisores, sem alteração de runtime |
 
 ### Ondas de código e documentação futuras
 
 1. **Onda 0:** esta conciliação de oito documentos; commit local/review não equivalem a merge ou deploy.
-2. **Onda 1:** T6+T7 num PR com dois commits; T8 em PR próprio, superfícies disjuntas. Dois revisores de modelos diferentes por PR.
+2. **Onda 1:** T6 implementado separadamente; T7 pendente e T8 em PR próprio, superfícies disjuntas. Dois revisores de modelos diferentes por PR.
 3. **Onda 2:** T9 (comando próprio de abertura de ingress/recibo por SHA) e allowlist P3 após T6/T7. Nada disso existe só porque o plano foi aprovado.
 4. **Onda 3:** T10, procedimento único/rehearsals/paridade, sem comandos fictícios; merge em dev produz SHA para F1.
 
 ### Fases operacionais futuras, cada uma com aprovação própria
 
-- **F1:** certificar SHA final, incluindo provas novas de T6–T10/P3; discovery recontada (746 é histórico, não contrato eterno); promover main por fast-forward.
+- **F1:** certificar SHA final, incluindo provas de T6 implementado e futuras entregas T7–T10/P3; discovery recontada (746 é histórico, não contrato eterno); promover main por fast-forward.
 - **F2–F3:** backup/restore/migration na cópia e configuração reconciliada; backup inclui os stores novos de T7 após implementação, preparo Chatwoot somente na cópia.
-- **F4:** stack dev sem lead, após T6/T7/T8 e F1–F3; chatwoot-prepare antes de Rails/Sidekiq. Não autoriza callback aberto.
+- **F4:** stack dev sem lead, com T6 implementado e após T7/T8 e F1–F3; chatwoot-prepare antes de Rails/Sidekiq. Não autoriza callback aberto.
 - **F5 + T9:** auth enforced, contratos/probes e gate antes de callbacks abertos. Auth não garante ledger nem entrega.
 - **F6:** cutover outbox + rollback drill, sem lead em direct.
 - **F6b nova:** rehearsal sintético isolado do scheduler → enabling→enabled na dev com atestação/frota/epochs e opt-in só do canary. Runbook atual limita-se a ambiente isolado; enable na dev exige aprovação própria.
