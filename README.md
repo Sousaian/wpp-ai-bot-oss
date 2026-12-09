@@ -35,7 +35,8 @@ Ainda não é um serviço pronto para várias empresas. Usuários, papéis fixos
 | Retenção, compatibilidade de réplicas e shutdown com prazo | Implementados até PR #13 |
 | Imagens imutáveis, pins adicionais, preflight e bloqueio público do CRUD | F0 integrado/certificado em `5908a94`; deploy/ativação continuam separados |
 | Preparação Chatwoot (T6) | Implementada no Compose; sem deploy/ativação autorizados |
-| Persistência Chatwoot (T7), prazo total de readiness e procedimento de release | Hardening complementar planejado |
+| Persistência Chatwoot (T7) | Redis AOF/everysec e uploads compartilhados implementados; migração operacional pendente |
+| Prazo total de readiness e procedimento de release | Hardening complementar planejado |
 | Login da API: sessão, tokens de serviço, RBAC fixo, TOTP admin, auditoria | Implementado (empresa única, só API); Nginx não expõe `/auth` |
 | Painel/portal multi-empresa | Planejamento separado |
 | E2E do release com WhatsApp pareado e LLM real | Pendente de autorização/setup operacional |
@@ -93,7 +94,7 @@ Diagrama de integrações, não de uma única transação:
 - Evolution tem entrega bounded at-least-once: ACK perdido pode produzir duplicata, sem promessa de exactly-once remoto.
 - Soft limit não é reserva estrita de orçamento; medição não implementa cobrança automática.
 
-Plano pós-F0 aprovado em 2026-11-07, **T6 implementado; T7–T10 e ativação operacional pendentes**: Onda 0 documentação → T6/T7 + T8 → T9 + allowlist P3 → T10 → F1–F8 com F6b scheduler. D10 prevê scheduler antes de tráfego comercial; F6 exige outbox para lead real; D9 prevê storage/AOF Chatwoot e D11 deadline único de readiness. Defaults permanecem inalterados. [Decisões e gates](docs/mapa-do-projeto/estado-e-roadmap.md).
+Plano pós-F0 aprovado em 2026-11-07, **T6/T7 implementados; T8–T10 e ativação operacional pendentes**: Onda 0 documentação → T6/T7 + T8 → T9 + allowlist P3 → T10 → F1–F8 com F6b scheduler. D10 prevê scheduler antes de tráfego comercial; F6 exige outbox para lead real; D9 prevê storage/AOF Chatwoot e D11 deadline único de readiness. Defaults permanecem inalterados. [Decisões e gates](docs/mapa-do-projeto/estado-e-roadmap.md).
 
 ## Navegação
 
@@ -120,6 +121,9 @@ Templates: [.env.example](.env.example) e [app/.env.example](app/.env.example). 
 Chatwoot → `chatwoot-prepare` prepara schema antes da primeira partida de Rails/Sidekiq.
 Atualizações exigem parada explícita dos consumidores e backup antes de migração;
 [procedimento e limites](docs/mapa-do-projeto/operacao-e-validacao.md#preparação-do-banco-chatwoot).
+
+Persistência Chatwoot → novos volumes não migram dados existentes.
+[Inventário, backup/restauração e cutover](docs/chatwoot-persistence-runbook.md) antes de recriar instalação real.
 
 ## Desenvolvimento local (HTTP-only, não certificado)
 
@@ -150,9 +154,18 @@ Provisioning continua loopback; não assumir que builder/preflight executam setu
 operacional, cutover ou gates futuros. SMTP é tudo-ou-nada; VPS pode exigir
 `--require-smtp`. Não habilitar dispatch/scheduler/processor para subir a stack.
 
+Instalação existente: antes do primeiro `up` deste release, cumprir o
+[runbook de persistência](docs/chatwoot-persistence-runbook.md). Recriar agora pode
+remover uploads da camada antiga e deixar Redis anônimo órfão. `--check-volumes`
+falha até os dois stores novos existirem: fail-closed esperado, não motivo para
+contornar inventário/restauração. Existência não valida conteúdo ou propriedade.
+
 Após preparar `.env` operacional revisado (o mesmo candidato usado no deploy):
 
 ```bash
+# Instalação existente: runbook de persistência ANTES do primeiro up deste release.
+# Recriação pode remover uploads da camada antiga e deixar Redis anônimo órfão.
+# --check-volumes falha até os dois stores novos existirem: fail-closed esperado.
 scripts/release_build.sh --project "$COMPOSE_PROJECT_NAME" --expected-commit "$(git rev-parse HEAD)"
 scripts/release_preflight.sh .env --expected-project "$COMPOSE_PROJECT_NAME" --phase legacy
 docker compose up -d --no-build
@@ -165,7 +178,7 @@ Novo host/recibo perdido → rebuild certificado, nunca adoção só por tag/lab
 Contrato e limites: [AGENTS.md §9/§17](AGENTS.md#17-comandos-de-setup-e-verificação).
 Operação/cutover: [entrega durável](docs/durable-delivery-runbook.md) e
 [scheduler de inbox](docs/inbox-scheduler-runbook.md). T6 está implementado no código;
-T7–T10 permanecem pendentes. Este guia não autoriza deploy/ativação operacional.
+T7 implementa stores novos, sem migrar dados antigos; T8–T10 permanecem pendentes. Este guia não autoriza deploy/ativação operacional.
 
 [Preflight](scripts/release_preflight.sh) verifica candidato/config/imagem em modo somente leitura. Recusa seletores `COMPOSE_*` não allowlisted e override automático; não aceita o override dev como modelo release. Não fazer sourcing do candidato nem publicar saída direta de `docker compose config`. O preflight não substitui backup, bootstrap ou validação remota.
 

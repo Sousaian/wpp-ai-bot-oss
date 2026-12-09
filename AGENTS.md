@@ -16,7 +16,7 @@ Vigência: 2026-11-19. Valem para pessoas e agentes (Traycer, Codex, Claude e ou
 4. **Licença:** Apache-2.0. Mantenha `LICENSE` e `NOTICE`. Nova dependência exige licença compatível com redistribuição Apache-2.0 (permissivas preferidas); dependência copyleft forte embutida no processo exige aprovação explícita. Serviços externos (Evolution, Chatwoot, MySQL) continuam sob as próprias licenças.
 5. **Posicionamento:** plataforma open source e self-hosted. Não reintroduzir linguagem de produto B2B/SaaS comercial nem roadmap comercial privado na documentação pública.
 6. **Arquitetura e compatibilidade:** persistir sessões em MySQL; atribuição e disponibilidade de atendentes ficam no Chatwoot. Preservar contratos dos modos direct, outbox e scheduler. Não retirar tabelas, campos ou valores de enum de compatibilidade sem migração explícita e auditada, com backup, restauração testada e validação em MySQL novo e existente. Coordenar SQL, ORM, API e testes conforme §5.6.
-7. **Testes obrigatórios antes de PR:** suíte completa `python -m unittest discover` com MySQL 8.0 descartável em rede interna (credenciais sintéticas), sem falhas. Linha de base atual: **835 testes OK**. Mudança de contrato de documentação atualiza o teste correspondente no mesmo PR. Testes que pulam por falta de MySQL não contam como aprovação.
+7. **Testes obrigatórios antes de PR:** suíte completa `python -m unittest discover` com MySQL 8.0 descartável em rede interna (credenciais sintéticas), sem falhas. Linha de base atual: **838 testes OK**. Mudança de contrato de documentação atualiza o teste correspondente no mesmo PR. Testes que pulam por falta de MySQL não contam como aprovação.
 8. **Planejamento interno** (tickets, specs, revisões e evidências) fica fora do repositório. A documentação pública resume decisões e estado sem depender desses artefatos.
 
 ## 1. Contexto do Projeto
@@ -109,13 +109,19 @@ Compose principal declara **18 serviços**. Nome Redis da Evolution é `redis`; 
 | `chatwoot-redis` | `redis:7-alpine` + digest | Filas/cache Chatwoot |
 | `nginx` | `nginx:alpine` + digest | Borda HTTP/HTTPS |
 
-Sem `container_name` ou nome global de rede. `COMPOSE_PROJECT_NAME` é obrigatório; containers, rede e volumes derivam do projeto. D2 operacional usa `traycer-wpp-ai-bot-soft-ocelot` somente por escolha explícita no `.env` real, preservando os seis volumes existentes; templates usam `wpp-ai-bot-CHANGE-ME`, não instalação existente.
+Sem `container_name` ou nome global de rede. `COMPOSE_PROJECT_NAME` é obrigatório; containers, rede e volumes derivam do projeto. D2 operacional usa `traycer-wpp-ai-bot-soft-ocelot` somente por escolha explícita no `.env` real, preservando os seis volumes históricos (T7 acrescenta dois stores; não migra dados existentes); templates usam `wpp-ai-bot-CHANGE-ME`, não instalação existente.
 
 Os seis serviços Python usam `${COMPOSE_PROJECT_NAME:?}-app:${DELIVERY_WORKER_CODE_VERSION:?}`; somente `app` declara build. Build de outro projeto não substitui essa tag. Código release vem da imagem, sem `./app:/app`; bind de código só com `docker-compose.dev.yml` explicitamente selecionado e sinal `WPP_DEV_BIND_CODE=true`. Fingerprint baked não atesta fonte montada em dev.
 
 Rede → `<COMPOSE_PROJECT_NAME>_wpp-net`. App `5000`, Evolution `8080`, Chatwoot `3000` são internos. Nginx publica `80/443` com bind default `127.0.0.1`, portas parametrizadas; domínio de exemplo não é deployment. Borda app aplica allowlist §7; isso não adiciona auth/RBAC no FastAPI.
 
 Mapas → [arquitetura](docs/mapa-do-projeto/arquitetura.md), [operação e versões](docs/mapa-do-projeto/operacao-e-validacao.md).
+
+T7: `chatwoot_redis_data:/data` usa AOF/`appendfsync everysec`;
+Rails/Sidekiq compartilham `chatwoot_storage:/app/storage` e aguardam Redis healthy
+(PONG exato). Prepare mantém Redis started e gate de conclusão obrigatório.
+Oito volumes declarados; montar novos stores não migra dados antigos.
+Inventário, backup/restauração e cutover → [runbook de persistência Chatwoot](docs/chatwoot-persistence-runbook.md).
 
 ### 3.2 Camadas da aplicação
 
@@ -630,7 +636,7 @@ Preflight somente leitura: `scripts/release_preflight.sh <arquivo.env>
 --expected-project <projeto> --phase legacy|outbox [--check-volumes]`.
 Exige Python 3 + Git; não executa/sourcing do arquivo, não faz rede nem inicia
 containers. Consulta Docker local para `compose config` e `image inspect`;
-`--check-volumes` acrescenta `volume inspect` dos seis nomes exatos. Emite nomes de chaves/motivos fixos, nunca valores.
+`--check-volumes` acrescenta `volume inspect` dos oito nomes exatos. Emite nomes de chaves/motivos fixos, nunca valores.
 Lista obrigatória explícita em `scripts/release_preflight.py`; auth pode estar
 vazia apenas em provisioning. SMTP é tudo-ou-nada: quatro SMTP_* vazios → aviso `smtp_disabled`;
 parcialmente preenchidos → falha; `--require-smtp` exige os quatro (VPS).
@@ -2094,26 +2100,27 @@ Snapshot de código: **2026-11-09**, `main` = `dev` = `5908a94`; PR #14 integrad
 | Shutdown/retention/replica compatibility | Implementados, incluindo PR #13 |
 | F0-T1–T4 | Integrados via PR #14, gates no SHA integrado aceitos em p55 |
 | T6 | Preparação Chatwoot implementada no Compose; upgrade entre versões não verificado, sem deploy autorizado |
-| T7–T10 e allowlist P3-R6/R7 | Planejados no plano pós-F0 aprovado em 2026-11-07; não implementados/ativos |
+| T7 | Stores de uploads/Redis AOF e health PONG implementados; migração operacional pendente |
+| T8–T10 e allowlist P3-R6/R7 | Planejados no plano pós-F0 aprovado em 2026-11-07; não implementados/ativos |
 | FU-R1/FU-R2/FU-R3 | Lacunas do legado permanecem; estratégia aprovada para o release comercial abaixo, ainda não executada |
 | Portal multi-empresa | Planejamento separado, sem Models/API de usuários/empresas |
 | WhatsApp pareado + LLM real + observação | Gates operacionais pendentes de aprovação/setup |
 
-### 12.1 Plano pós-F0 aprovado — T6 implementado, demais gates pendentes
+### 12.1 Plano pós-F0 aprovado — T6/T7 implementados, demais gates pendentes
 
 - **D10:** adotar o scheduler existente antes de tráfego comercial; legado somente bootstrap/rollback sem lead real. Exige rehearsal, frota/epochs e opt-in por agente; nenhuma flag foi ativada por esta decisão.
 - **FU-R2/F6:** outbox obrigatório para lead real; rollback para direct exige ingress congelado. Outbox sozinho não corrige gasto pré-commit/locks da geração não agendada.
-- **D9/T7:** volume nomeado compartilhado em `/app/storage` para Rails/Sidekiq e Redis Chatwoot com volume/AOF `everysec`; RPO de fila aceito ~1s em crash, host único. Esses dois volumes adicionais ainda não existem no Compose base e entrarão no backup F2 após implementação.
+- **D9/T7:** volume nomeado compartilhado em `/app/storage` para Rails/Sidekiq e Redis Chatwoot com volume/AOF `everysec`; RPO de fila aceito ~1s em crash, host único. Esses dois volumes adicionais existem no Compose base; backup F2 deve incluí-los. Instalação preexistente exige inventário, restauração em cópia e cutover aprovado, não adoção automática.
 - **D11/T8:** deadline único no loader compartilhado, mesmo pool de negócio, `MAX_EXECUTION_TIME` nos SELECTs; 3s é valor inicial proposto a medir, TTL segue `HEALTH_OBSERVABILITY_CACHE_SECONDS`. Nenhum deadline global novo foi implementado.
 - **P3-R6/R7:** allowlist fechada por serviço no Compose resolvido para mounts/tmpfs/configs/secrets/command/entrypoint/working_dir/PYTHONPATH, com exceção explícita `./:/workspace` do bootstrap. Contrato versionado e provas novos ainda pendentes; guard R5 atual não é essa allowlist completa.
 
 ### 12.2 Ordem planejada e gates separados
 
 1. Onda 0: conciliar estes oito documentos sobre `5908a94`; revisão humana de AGENTS e dois revisores antes de PR/integração em dev.
-2. Onda 1: T6 implementado separadamente no código; T7/T8 pendentes, superfícies disjuntas e dois revisores por PR. Sem deploy autorizado.
-3. Onda 2: T9, gate próprio de abertura de ingress; allowlist P3 com T6 implementado e após T7. Auth enforced não garante entrega nem ledger.
+2. Onda 1: T6/T7 implementados no código; T8 pendente, superfícies disjuntas e dois revisores por PR. Sem deploy autorizado.
+3. Onda 2: T9, gate próprio de abertura de ingress; allowlist P3 com T6/T7 implementados e provas operacionais pendentes. Auth enforced não garante entrega nem ledger.
 4. Onda 3: T10, procedimento único/rehearsals, sem comandos fictícios; então F1 certifica o SHA final e promove main sob autorização própria.
-5. F2–F5: backup/restore/migration na cópia, configuração, stack privada sem lead e auth enforced. T7 ainda deve ampliar backup; T6 implementado prepara Chatwoot antes dos consumidores.
+5. F2–F5: backup/restore/migration na cópia, configuração, stack privada sem lead e auth enforced. T7 acrescenta stores que devem entrar no backup operacional; T6 implementado prepara Chatwoot antes dos consumidores.
 6. F6: cutover outbox + rollback drill; **F6b novo, planejado:** rehearsal sintético isolado do scheduler → enable na dev com attestation/frota/epochs e opt-in só do canary. Runbook atual limita-se a ambiente isolado; ativação na dev exige aprovação própria.
 7. F7: E1–E10 no canary opted-in, incluindo crash durante geração → outcome_unknown → resolução auditada. D5 (número e teto de gasto) deve ser decidida antes; canary não é tráfego comercial.
 8. F8: observação inclui quarentena e unknown usage; D6 (janela) antes dessa fase. Tráfego comercial exige F7/F8 e todos os agentes comerciais opted-in, além de backup T7. VPS pública, portal/RBAC e remoção de direct seguem escopos próprios.
@@ -2291,6 +2298,12 @@ cita a classe de causa do mapa de findings do épico.
 
 ## 17. Comandos de Setup e Verificação
 
+Instalação existente: antes do primeiro `up` deste release, cumprir o
+[runbook de persistência](docs/chatwoot-persistence-runbook.md). Recriação pode
+remover uploads da camada antiga e deixar Redis anônimo órfão. `--check-volumes`
+falha até os dois stores novos existirem; fail-closed esperado também na D2.
+Existência sozinha não valida labels, conteúdo nem restauração.
+
 Preparação Chatwoot: instalação nova executa `chatwoot-prepare` no `up` padrão;
 Rails/Sidekiq aguardam exit 0. Atualização exige parar consumidores e backup
 Postgres antes de migrar entre versões. Reexecutar após troca de pin, restauração
@@ -2431,6 +2444,9 @@ cp .env.example .env   # editar com valores reais; nunca commitar
 
 # Release: versão do HEAD no .env, projeto explícito e gates anteriores aprovados.
 # Build único ANTES de todo fluxo up/run; nunca confiar em force-recreate para build.
+# Instalação existente: runbook de persistência ANTES do primeiro up deste release.
+# Recriação pode remover uploads da camada antiga e deixar Redis anônimo órfão.
+# --check-volumes falha até os dois stores novos existirem: fail-closed esperado.
 scripts/release_build.sh --project "$COMPOSE_PROJECT_NAME" --expected-commit "$(git rev-parse HEAD)"
 scripts/release_preflight.sh .env --expected-project "$COMPOSE_PROJECT_NAME" --phase legacy
 docker compose up -d --no-build

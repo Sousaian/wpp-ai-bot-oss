@@ -74,8 +74,9 @@ class ReleaseComposeTests(unittest.TestCase):
                 consumer = services[name]
                 self.assertEqual(consumer["image"], prepare["image"])
                 self.assertIs(consumer["environment"], prepare["environment"])
-                self.assertEqual(consumer["volumes"], prepare["volumes"])
+                self.assertEqual(consumer["volumes"], ["chatwoot_storage:/app/storage", *prepare["volumes"]])
                 self.assertEqual(consumer["depends_on"], prepare["depends_on"] | {
+                    "chatwoot-redis": {"condition": "service_healthy"},
                     "chatwoot-prepare": {"condition": "service_completed_successfully"},
                 })
         for path in ("AGENTS.md", "README.md", "docs/mapa-do-projeto/operacao-e-validacao.md"):

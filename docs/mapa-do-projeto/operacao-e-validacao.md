@@ -20,11 +20,11 @@ Fonte: [docker-compose.yml](../../docker-compose.yml). **18 serviços declarados
 | `frontend` | `evoapicloud/evolution-manager:latest` + digest | Painel externo |
 | `redis` | `redis:latest` + digest | Evolution, AOF e volume `/data` |
 | `evolution-postgres` | `postgres:15` + digest | Banco Evolution |
-| `chatwoot-redis` | `redis:7-alpine` + digest | Filas/cache Chatwoot; persistência gerenciada ainda incompleta |
+| `chatwoot-redis` | `redis:7-alpine` + digest | Filas/cache Chatwoot; volume dedicado, AOF everysec e PONG exato |
 | `chatwoot-postgres` | `pgvector/pgvector:pg15` + digest | Banco Chatwoot |
 | `chatwoot-prepare` | Mesmo digest Chatwoot | Preparação one-shot do schema; restart no |
-| `chatwoot` | `chatwoot/chatwoot:v4.17.1` + digest | Rails |
-| `chatwoot-sidekiq` | Mesmo digest Chatwoot | Worker |
+| `chatwoot` | `chatwoot/chatwoot:v4.17.1` + digest | Rails; uploads compartilhados |
+| `chatwoot-sidekiq` | Mesmo digest Chatwoot | Worker; uploads compartilhados |
 | `nginx` | `nginx:alpine` + digest | Portas host parametrizadas, bind default loopback |
 
 Imagens externas do Compose principal usam tag+digest linux/amd64. `latest@sha256:…` continua pinado por conteúdo; não é tag flutuante. Digests completos são fonte do Compose, não cópia concorrente neste mapa. Stack provider-auth-validation é distinta; não inferir que todo Compose auxiliar compartilha todos os pins do release principal.
@@ -33,8 +33,8 @@ Imagens externas do Compose principal usam tag+digest linux/amd64. `latest@sha25
 
 Instalação nova: após build/preflight aprovados, `docker compose up -d --no-build`
 executa `chatwoot-prepare` com o mesmo digest, ambiente e initializer de redação
-Rails/Sidekiq. Postgres deve estar healthy; Redis started é mantido por paridade
-com a stack de validação (não é prova de readiness). Rails/Sidekiq só iniciam após
+Rails/Sidekiq. Postgres deve estar healthy; prepare conserva Redis started. Rails/Sidekiq
+exigem Redis healthy (PONG exato) além do gate de preparo. Só iniciam após
 `service_completed_successfully`; exit não zero bloqueia a partida.
 
 Na imagem pinada v4.17.1, `lib/tasks/db_enhancements.rake` define
@@ -124,8 +124,17 @@ Redis; dependência started permanece conservadora, não afirma necessidade de R
 | `evolution_redis` | `/data` do serviço `redis` |
 | `postgres_data` | Postgres Evolution |
 | `chatwoot_pg_data` | Postgres Chatwoot |
+| `chatwoot_redis_data` | Redis Chatwoot, AOF e manifest/segmentos |
+| `chatwoot_storage` | Uploads compartilhados Rails/Sidekiq |
 
-Baseline de seis volumes ainda não cobre filas/uploads Chatwoot: `chatwoot-redis` sem volume nomeado/AOF explícitos, Rails/Sidekiq sem `/app/storage` compartilhado. Alguns restarts/volumes anônimos podem manter estado, mas não há contrato completo de backup/recriação. Inventariar/resgatar antes de recriar instalação real; D9 aprovada prevê /app/storage compartilhado e Redis com volume/AOF everysec (~1s de fila em crash), mas implementação T7 e ampliação do backup F2 seguem pendentes.
+Oito volumes declarados. Redis Chatwoot usa AOF/everysec; Rails/Sidekiq compartilham
+uploads. Isso não migra stores antigos: [runbook de persistência](../chatwoot-persistence-runbook.md)
+exige inventário dos mounts/camadas, backup coerente de Postgres/Redis/uploads,
+restauração em cópia e cutover aprovado. Novos volumes vazios não certificam upgrade.
+RPO aproximado de fila ~1s em crash; sem promessa de entrega exatamente uma vez.
+Health Redis: somente resposta exata PONG com CLI bem-sucedido, rejeita LOADING/MISCONF;
+start_period60s, retries12×interval5s, timeout3s para carregamento AOF.
+
 
 ## Configuração e defaults
 
@@ -148,7 +157,7 @@ Fontes: [Settings](../../app/src/config.py), [template raiz](../../.env.example)
 
 ## Preflight, snapshot e controle do ambiente
 
-[release_preflight.sh](../../scripts/release_preflight.sh) e [release_preflight.py](../../scripts/release_preflight.py) recebem candidato, projeto esperado e fase legacy/outbox. Não fazem sourcing, start ou escrita de configuração; consultam config/imagem locais e, opcionalmente, seis volumes nominais. `--require-smtp` exige grupo SMTP. Erros emitem nomes/reasons, nunca valores.
+[release_preflight.sh](../../scripts/release_preflight.sh) e [release_preflight.py](../../scripts/release_preflight.py) recebem candidato, projeto esperado e fase legacy/outbox. Não fazem sourcing, start ou escrita de configuração; consultam config/imagem locais e, opcionalmente, oito volumes nominais. `--require-smtp` exige grupo SMTP. Erros emitem nomes/reasons, nunca valores.
 
 - `COMPOSE_*` só admite `COMPOSE_PROJECT_NAME`, `COMPOSE_ANSI`, `COMPOSE_STATUS_STDOUT`, `COMPOSE_PROGRESS`, `COMPOSE_MENU`, `COMPOSE_HTTP_TIMEOUT`, `COMPOSE_PARALLEL_LIMIT`.
 - Qualquer outra, inclusive desconhecida/vazia, falha no candidato/shell. Sem `COMPOSE_FILE`, `COMPOSE_ENV_FILES`, `COMPOSE_PROFILES` ou override automático.

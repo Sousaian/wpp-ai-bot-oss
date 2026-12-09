@@ -249,10 +249,10 @@ print(json.dumps({"name":interpolation.get("COMPOSE_PROJECT_NAME"),"services":se
                     print(f"T3_PREFLIGHT PASS case={label}")
             self.assertEqual(count, expected_cases)
             calls = spy.read_text().splitlines()
-            self.assertEqual(len(calls), 12)
+            self.assertEqual(len(calls), 16)
             self.assertEqual(set(calls), {"p48-fixture_" + s for s in
-                             ("mysql_data", "app_logs", "evolution_instances", "evolution_redis", "postgres_data", "chatwoot_pg_data")})
-            print(f"T3_MATRIX PASS cases={expected_cases} volume_inspects=12 secret_leaks=0 writes=0")
+                             ("mysql_data", "app_logs", "evolution_instances", "evolution_redis", "postgres_data", "chatwoot_pg_data", "chatwoot_redis_data", "chatwoot_storage")})
+            print(f"T3_MATRIX PASS cases={expected_cases} volume_inspects=16 secret_leaks=0 writes=0")
 
     def test_certificate_pair_matrix(self) -> None:
         import importlib.util
