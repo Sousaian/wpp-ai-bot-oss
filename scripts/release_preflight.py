@@ -41,7 +41,7 @@ SMTP_KEYS = ("SMTP_ADDRESS", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD")
 PYTHON_SERVICES = ("app", "delivery-worker", "turn-worker", "delivery-ops",
                    "provider-auth-bootstrap", "provider-auth-monitor")
 VOLUMES = ("mysql_data", "app_logs", "evolution_instances", "evolution_redis",
-           "postgres_data", "chatwoot_pg_data")
+           "postgres_data", "chatwoot_pg_data", "chatwoot_redis_data", "chatwoot_storage")
 
 
 # Explicit allowlist: all future/unknown Compose controls fail closed.

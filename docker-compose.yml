@@ -301,11 +301,19 @@ services:
   # ─── CHATWOOT ────────────────────────────────────────────────────
   chatwoot-redis:
     image: redis:7-alpine@sha256:8be847644e195abc4c10c8d9936cfa45332eccc6b714fa7b186ff43f1f4d5579
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes:
+      - chatwoot_redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", 'response="$$(redis-cli --raw ping)" && [ "$$response" = "PONG" ]']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 60s
     networks:
       - wpp-net
     restart: unless-stopped
 
-  
   chatwoot-postgres:
     image: pgvector/pgvector:pg15@sha256:9a169499888c9d75ad14d0401be64839d2c325f32e399098261589faff93d65c
     environment:
@@ -347,9 +355,10 @@ services:
       chatwoot-postgres:
         condition: service_healthy
       chatwoot-redis:
-        condition: service_started
+        condition: service_healthy
     environment: *chatwoot-environment
     volumes:
+      - chatwoot_storage:/app/storage
       - ./chatwoot/config/initializers/wpp_phone_log_redaction.rb:/app/config/initializers/wpp_phone_log_redaction.rb:ro
     networks:
       - wpp-net
@@ -364,9 +373,10 @@ services:
       chatwoot-postgres:
         condition: service_healthy
       chatwoot-redis:
-        condition: service_started
+        condition: service_healthy
     environment: *chatwoot-environment
     volumes:
+      - chatwoot_storage:/app/storage
       - ./chatwoot/config/initializers/wpp_phone_log_redaction.rb:/app/config/initializers/wpp_phone_log_redaction.rb:ro
     networks:
       - wpp-net
@@ -397,6 +407,8 @@ volumes:
   evolution_redis:
   postgres_data:
   chatwoot_pg_data:
+  chatwoot_redis_data:
+  chatwoot_storage:
 
 networks:
   wpp-net:
