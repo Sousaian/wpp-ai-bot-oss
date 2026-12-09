@@ -62,3 +62,12 @@ class ChatwootPersistenceTests(unittest.TestCase):
         for required in ("não migra", "docker inspect", "docker cp", "chatwoot_redis_data", "chatwoot_storage",
                          "restauração", "rollback", "everysec", "LOADING", "MISCONF"):
             self.assertIn(required, source)
+        for required in ("Docker não renomeia volumes", "<COMPOSE_PROJECT_NAME>_chatwoot_redis_data",
+                         "<COMPOSE_PROJECT_NAME>_chatwoot_storage", "Compose NÃO protege contra adoção errada",
+                         "UID/GID/modos"):
+            self.assertIn(required, source)
+        for path in ("AGENTS.md", "README.md"):
+            instructions = (ROOT / path).read_text()
+            self.assertIn("runbook de persistência ANTES do primeiro up deste release", instructions)
+            self.assertIn("--check-volumes falha até os dois stores novos existirem", instructions)
+        self.assertIn("volume inspect` dos oito nomes exatos", (ROOT / "AGENTS.md").read_text())

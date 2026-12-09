@@ -154,9 +154,18 @@ Provisioning continua loopback; não assumir que builder/preflight executam setu
 operacional, cutover ou gates futuros. SMTP é tudo-ou-nada; VPS pode exigir
 `--require-smtp`. Não habilitar dispatch/scheduler/processor para subir a stack.
 
+Instalação existente: antes do primeiro `up` deste release, cumprir o
+[runbook de persistência](docs/chatwoot-persistence-runbook.md). Recriar agora pode
+remover uploads da camada antiga e deixar Redis anônimo órfão. `--check-volumes`
+falha até os dois stores novos existirem: fail-closed esperado, não motivo para
+contornar inventário/restauração. Existência não valida conteúdo ou propriedade.
+
 Após preparar `.env` operacional revisado (o mesmo candidato usado no deploy):
 
 ```bash
+# Instalação existente: runbook de persistência ANTES do primeiro up deste release.
+# Recriação pode remover uploads da camada antiga e deixar Redis anônimo órfão.
+# --check-volumes falha até os dois stores novos existirem: fail-closed esperado.
 scripts/release_build.sh --project "$COMPOSE_PROJECT_NAME" --expected-commit "$(git rev-parse HEAD)"
 scripts/release_preflight.sh .env --expected-project "$COMPOSE_PROJECT_NAME" --phase legacy
 docker compose up -d --no-build

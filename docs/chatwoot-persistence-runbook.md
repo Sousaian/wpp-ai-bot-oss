@@ -69,11 +69,25 @@ os dados. Os volumes antigos devem permanecer até aprovação do cutover e rete
    Conferir Redis healthy, contagens e membros sintéticos de filas sem executá-los
    contra serviços reais. Conferir checksums/UID/GID e leitura/escrita de uploads
    pelos usuários efetivos Rails/Sidekiq; verificar anexos no banco, não só arquivo.
-4. Aprovar explicitamente quais volumes restaurados serão os destinos do projeto
-   operacional. Registrar associação exata projeto→volume; não renomear projeto
-   para adotar recursos por inferência. Repetir snapshot final quiescente se houver
-   qualquer escrita após ensaio. Só então recriar consumidores autorizados e
-   reabrir ingress gradualmente, após gates e teste funcional sintético.
+4. Docker não renomeia volumes: staging de outro projeto não se transforma no
+   destino operacional. Antes do `up`, criar e popular os nomes exatos
+   `<COMPOSE_PROJECT_NAME>_chatwoot_redis_data` e
+   `<COMPOSE_PROJECT_NAME>_chatwoot_storage` do projeto aprovado. Inventariar com
+   `docker volume inspect` antes de criar: se já existem, conferir labels,
+   proprietário lógico, conteúdo e backup; não sobrescrever nem apagar por inferência.
+   Se ausentes, `docker volume create <nome-exato-aprovado>` cria o destino;
+   copiar do staging validado com ferramenta isolada de preservação de arquivos
+   (origem somente leitura, destino sem Redis/Rails/Sidekiq escrevendo), incluindo
+   manifest/segmentos AOF e preservando UID/GID/modos. Validar checksums/contagens
+   e associação exata projeto→volume antes de liberar consumidores.
+   Compose NÃO protege contra adoção errada: pode adotar nome exato pré-existente
+   mesmo com label de outro projeto. Conferir labels e conteúdo, não só o nome;
+   `--check-volumes` verifica existência dos oito nomes, não certifica seus dados.
+   Esse gate falha até os dois stores novos existirem (fail-closed esperado).
+   Não mudar COMPOSE_PROJECT_NAME para adotar staging. Repetir snapshot final
+   quiescente se houve qualquer escrita após ensaio. Só então executar gates e
+   recriar consumidores autorizados; reabrir ingress gradualmente após teste
+   funcional sintético.
 5. Em falha, manter ingress fechado. Fazer rollback para conjunto coerente anterior
    (Compose/imagens/banco/Redis/uploads), não misturar store antigo com banco novo.
    Jobs podem precisar de reconciliação de efeitos externos antes de replay;

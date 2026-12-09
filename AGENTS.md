@@ -636,7 +636,7 @@ Preflight somente leitura: `scripts/release_preflight.sh <arquivo.env>
 --expected-project <projeto> --phase legacy|outbox [--check-volumes]`.
 Exige Python 3 + Git; não executa/sourcing do arquivo, não faz rede nem inicia
 containers. Consulta Docker local para `compose config` e `image inspect`;
-`--check-volumes` acrescenta `volume inspect` dos seis nomes exatos. Emite nomes de chaves/motivos fixos, nunca valores.
+`--check-volumes` acrescenta `volume inspect` dos oito nomes exatos. Emite nomes de chaves/motivos fixos, nunca valores.
 Lista obrigatória explícita em `scripts/release_preflight.py`; auth pode estar
 vazia apenas em provisioning. SMTP é tudo-ou-nada: quatro SMTP_* vazios → aviso `smtp_disabled`;
 parcialmente preenchidos → falha; `--require-smtp` exige os quatro (VPS).
@@ -2298,6 +2298,12 @@ cita a classe de causa do mapa de findings do épico.
 
 ## 17. Comandos de Setup e Verificação
 
+Instalação existente: antes do primeiro `up` deste release, cumprir o
+[runbook de persistência](docs/chatwoot-persistence-runbook.md). Recriação pode
+remover uploads da camada antiga e deixar Redis anônimo órfão. `--check-volumes`
+falha até os dois stores novos existirem; fail-closed esperado também na D2.
+Existência sozinha não valida labels, conteúdo nem restauração.
+
 Preparação Chatwoot: instalação nova executa `chatwoot-prepare` no `up` padrão;
 Rails/Sidekiq aguardam exit 0. Atualização exige parar consumidores e backup
 Postgres antes de migrar entre versões. Reexecutar após troca de pin, restauração
@@ -2438,6 +2444,9 @@ cp .env.example .env   # editar com valores reais; nunca commitar
 
 # Release: versão do HEAD no .env, projeto explícito e gates anteriores aprovados.
 # Build único ANTES de todo fluxo up/run; nunca confiar em force-recreate para build.
+# Instalação existente: runbook de persistência ANTES do primeiro up deste release.
+# Recriação pode remover uploads da camada antiga e deixar Redis anônimo órfão.
+# --check-volumes falha até os dois stores novos existirem: fail-closed esperado.
 scripts/release_build.sh --project "$COMPOSE_PROJECT_NAME" --expected-commit "$(git rev-parse HEAD)"
 scripts/release_preflight.sh .env --expected-project "$COMPOSE_PROJECT_NAME" --phase legacy
 docker compose up -d --no-build
