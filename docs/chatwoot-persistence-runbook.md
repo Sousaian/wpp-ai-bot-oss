@@ -97,3 +97,12 @@ Upgrade real de instalação preexistente, migração RDB→AOF com dados operac
 conciliação de anexos e restauração de backup de cliente não estão homologados por
 este changeset. Exigem ensaio em cópia e aprovação independente. Provas sintéticas
 de recriação com volumes novos não certificam migração transparente.
+
+O serviço `chatwoot-prepare` executa `bundle exec ruby /app/scripts/prepare_guard.rb`,
+com o guard montado somente para leitura, antes da tarefa Rails. O guard consulta
+PostgreSQL sem inicializar o ambiente Rails e mantém um advisory lock durante o
+processo filho. Autoriza banco vazio ou preparado com metadados Rails de produção;
+configuração ambígua, banco inexistente ou dados sem esses metadados bloqueiam a
+preparação. O `statement_timeout` padrão da imagem fixada é aceito; redirecionamento
+de `search_path` é recusado. Em recusa, inspecione e restaure offline; não há bypass.
+Isso não substitui backup/restauração nem migra os stores existentes.

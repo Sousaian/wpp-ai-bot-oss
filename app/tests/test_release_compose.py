@@ -54,7 +54,7 @@ class ReleaseComposeTests(unittest.TestCase):
         services = config["services"]
         self.assertEqual(len(services), 18)
         prepare = services["chatwoot-prepare"]
-        self.assertEqual(prepare["command"], ["bundle", "exec", "rails", "db:chatwoot_prepare"])
+        self.assertEqual(prepare["command"], ["bundle", "exec", "ruby", "/app/scripts/prepare_guard.rb"])
         self.assertEqual(prepare["restart"], "no")
         self.assertNotIn("ports", prepare)
         self.assertNotIn("profiles", prepare)
@@ -68,13 +68,13 @@ class ReleaseComposeTests(unittest.TestCase):
         self.assertIn("@chatwoot-postgres/chatwoot_production", prepare["environment"]["DATABASE_URL"])
         redaction = ("./chatwoot/config/initializers/wpp_phone_log_redaction.rb:"
                      "/app/config/initializers/wpp_phone_log_redaction.rb:ro")
-        self.assertEqual(prepare["volumes"], [redaction])
+        self.assertEqual(prepare["volumes"], ["./chatwoot/scripts/prepare_guard.rb:/app/scripts/prepare_guard.rb:ro", redaction])
         for name in ("chatwoot", "chatwoot-sidekiq"):
             with self.subTest(service=name):
                 consumer = services[name]
                 self.assertEqual(consumer["image"], prepare["image"])
                 self.assertIs(consumer["environment"], prepare["environment"])
-                self.assertEqual(consumer["volumes"], ["chatwoot_storage:/app/storage", *prepare["volumes"]])
+                self.assertEqual(consumer["volumes"], ["chatwoot_storage:/app/storage", redaction])
                 self.assertEqual(consumer["depends_on"], prepare["depends_on"] | {
                     "chatwoot-redis": {"condition": "service_healthy"},
                     "chatwoot-prepare": {"condition": "service_completed_successfully"},

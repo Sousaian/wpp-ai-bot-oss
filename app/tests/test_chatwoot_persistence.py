@@ -32,7 +32,7 @@ class ChatwootPersistenceTests(unittest.TestCase):
         self.assertNotIn("ports", redis)
         self.assertEqual(redis["networks"], ["wpp-net"])
         # Preparing schema does not need storage or a new Redis readiness contract.
-        self.assertEqual(services["chatwoot-prepare"]["volumes"], [redaction])
+        self.assertEqual(services["chatwoot-prepare"]["volumes"], ["./chatwoot/scripts/prepare_guard.rb:/app/scripts/prepare_guard.rb:ro", redaction])
         self.assertEqual(services["chatwoot-prepare"]["depends_on"]["chatwoot-redis"], {"condition": "service_started"})
 
     def test_health_accepts_only_successful_pong(self):
