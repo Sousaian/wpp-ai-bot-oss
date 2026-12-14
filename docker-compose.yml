@@ -333,7 +333,7 @@ services:
 
   chatwoot-prepare:
     image: chatwoot/chatwoot:v4.17.1@sha256:18f280a63070073c7588164eed31303cc788123d899733e54aeec4c39d1d8dd9
-    command: ["bundle", "exec", "rails", "db:chatwoot_prepare"]
+    command: ["bundle", "exec", "ruby", "/app/scripts/prepare_guard.rb"]
     depends_on:
       chatwoot-postgres:
         condition: service_healthy
@@ -341,6 +341,7 @@ services:
         condition: service_started
     environment: *chatwoot-environment
     volumes:
+      - ./chatwoot/scripts/prepare_guard.rb:/app/scripts/prepare_guard.rb:ro
       - ./chatwoot/config/initializers/wpp_phone_log_redaction.rb:/app/config/initializers/wpp_phone_log_redaction.rb:ro
     networks:
       - wpp-net
