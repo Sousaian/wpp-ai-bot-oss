@@ -2469,21 +2469,37 @@ git checkout -b feat/minha-mudanca
 # Criar/atualizar ambiente local
 cp .env.example .env   # editar com valores reais; nunca commitar
 
-# Release: versão do HEAD no .env, projeto explícito e gates anteriores aprovados.
-# Build único ANTES de todo fluxo up/run; nunca confiar em force-recreate para build.
-# Instalação existente: runbook de persistência ANTES do primeiro up deste release.
-# Recriação pode remover uploads da camada antiga e deixar Redis anônimo órfão.
-# --check-volumes falha até os dois stores novos existirem: fail-closed esperado.
-scripts/release_build.sh --project "$COMPOSE_PROJECT_NAME" --expected-commit "$(git rev-parse HEAD)"
-# Bootstrap limpo (nenhum container/volume/backup do projeto):
-scripts/release_preflight.sh .env --expected-project "$COMPOSE_PROJECT_NAME" --phase legacy
-# Instalação existente, EM VEZ da linha acima (obrigatório; só seguir com failures=0):
-# scripts/release_preflight.sh .env --expected-project "$COMPOSE_PROJECT_NAME" --phase legacy --check-volumes
-# Existente: identidade/dados registrados; chatwoot/chatwoot-sidekiq continuam PARADOS
-# (runbook passo 3) até prepare guardado `exited 0` (operação Chatwoot); só então o up.
-# A flag consulta nomes; nada no código a impõe. Ingress fechado até readiness.
-docker compose up -d --no-build
+```
 
+### Release em instalação existente (padrão)
+
+Seguir o runbook de persistência ANTES do primeiro up deste release:
+backup consistente, restauração isolada, identidade e dados registrados.
+Manter Rails/Sidekiq parados desde o passo 3 do inventário.
+O preflight com --check-volumes falha até os dois stores novos existirem;
+essa recusa é esperada e não deve ser contornada.
+Versão do HEAD no candidato, projeto explícito e gates anteriores aprovados:
+
+```bash
+scripts/release_build.sh --project "$COMPOSE_PROJECT_NAME" --expected-commit "$(git rev-parse HEAD)"
+scripts/release_preflight.sh .env --expected-project "$COMPOSE_PROJECT_NAME" --phase legacy --check-volumes
+```
+
+Inspecionar exit status e saída → exigir exit 0 e `failures=0`.
+Flag verifica nomes, não conteúdo/propriedade; código não impõe sua escolha.
+Executar [prepare guardado e consumidores](docs/mapa-do-projeto/operacao-e-validacao.md#preparação-do-banco-chatwoot)
+somente após gate verde; Rails/Sidekiq permanecem parados até prepare `exited 0`.
+Ingress fechado até readiness; recusa → parar, sem bypass.
+
+### Primeira instalação (bootstrap limpo)
+
+Somente sem container, volume ou backup do projeto:
+[procedimento separado](README.md#primeira-instalação-bootstrap-limpo).
+Qualquer store existente exige gate da seção anterior.
+
+### Desenvolvimento e verificações locais
+
+```bash
 # Desenvolvimento: bind de código somente com override explícito
 docker compose -f docker-compose.yml -f docker-compose.dev.yml build app
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --no-build
@@ -2503,24 +2519,7 @@ docker compose down -v
 # Use o nome real definido em MYSQL_DATABASE; no ambiente atual de exemplo: wpp_bot-f5
 docker compose exec db mysql -u root -p wpp_bot-f5
 
-# Chatwoot: instalação nova → up executa chatwoot-prepare antes de Rails/Sidekiq.
-# Conferir conclusão (ExitCode deve ser 0):
-# Bash: subshell preserva shell interativo em caso de falha.
-(
-  mapfile -t chatwoot_prepare_ids < <(docker compose ps -aq chatwoot-prepare)
-  if (( ${#chatwoot_prepare_ids[@]} != 1 )); then
-    printf '%s\n' 'chatwoot-prepare: expected exactly one container' >&2
-    exit 1
-  fi
-  # wait aguarda término; seu stdout contém o exit code do container.
-  docker wait "${chatwoot_prepare_ids[0]}" || exit 1
-  chatwoot_prepare_state=$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "${chatwoot_prepare_ids[0]}") || exit 1
-  printf '%s\n' "$chatwoot_prepare_state"
-  if [[ "$chatwoot_prepare_state" != 'exited 0' ]]; then
-    printf '%s\n' 'chatwoot-prepare: expected exited 0; consumers remain stopped' >&2
-    exit 1
-  fi
-)
+
 ```
 
 ---

@@ -174,25 +174,40 @@ Chaves sempre ativas `CHATWOOT_REDIS_PERSISTENCE`/`CHATWOOT_STORAGE_MOUNT` valid
 só o modelo Compose (AOF Redis e mount de uploads), não existência/dados de volume;
 não substituem a flag ([AGENTS §9](AGENTS.md#9-variáveis-de-ambiente), [runbook](docs/chatwoot-persistence-runbook.md#diagnósticos-sempre-ativos-de-persistência)).
 
+### Instalação existente (padrão)
+
+Seguir o runbook de persistência ANTES do primeiro up deste release.
+O preflight com --check-volumes falha até os dois stores novos existirem;
+essa recusa é esperada e não deve ser contornada.
+
 Após preparar `.env` operacional revisado (o mesmo candidato usado no deploy):
 
 ```bash
-# Bootstrap limpo (nenhum container/volume/backup do projeto):
-scripts/release_build.sh --project "$COMPOSE_PROJECT_NAME" --expected-commit "$(git rev-parse HEAD)"
-scripts/release_preflight.sh .env --expected-project "$COMPOSE_PROJECT_NAME" --phase legacy
-docker compose up -d --no-build
-```
-
-```bash
-# Instalação existente: runbook de persistência ANTES do primeiro up deste release.
-# Recriação pode remover uploads da camada antiga e deixar Redis anônimo órfão.
-# --check-volumes falha até os dois stores novos existirem: fail-closed esperado.
-# Gate obrigatório; prosseguir só com failures=0. Fase outbox após cutover aprovado.
 scripts/release_build.sh --project "$COMPOSE_PROJECT_NAME" --expected-commit "$(git rev-parse HEAD)"
 scripts/release_preflight.sh .env --expected-project "$COMPOSE_PROJECT_NAME" --phase legacy --check-volumes
-# Identidade/dados já registrados; chatwoot/chatwoot-sidekiq continuam PARADOS
-# (runbook passo 3) até prepare guardado `exited 0` (operação Chatwoot); só então o up.
-# A flag consulta nomes; nada no código a impõe. Ingress/callbacks fechados até readiness.
+```
+
+Inspecionar exit status e saída → exigir exit 0 e `failures=0`.
+Fase outbox somente após cutover aprovado. Identidade/dados, backup e restauração
+registrados conforme runbook; flag verifica nomes, não conteúdo/propriedade.
+Manter Rails/Sidekiq parados desde passo 3 até gate verde e prepare `exited 0`.
+Executar exclusivamente o procedimento canônico de
+[prepare guardado e consumidores](docs/mapa-do-projeto/operacao-e-validacao.md#preparação-do-banco-chatwoot).
+Recusa → parar, sem bypass. Ingress/callbacks fechados até readiness.
+
+### Primeira instalação (bootstrap limpo)
+
+Somente sem container, volume ou backup do projeto; qualquer store existente
+exige seção anterior. Após preparar candidato revisado:
+
+```bash
+scripts/release_build.sh --project "$COMPOSE_PROJECT_NAME" --expected-commit "$(git rev-parse HEAD)"
+scripts/release_preflight.sh .env --expected-project "$COMPOSE_PROJECT_NAME" --phase legacy
+```
+
+Inspecionar exit status e saída → exigir exit 0 e `failures=0` antes de iniciar:
+
+```bash
 docker compose up -d --no-build
 ```
 

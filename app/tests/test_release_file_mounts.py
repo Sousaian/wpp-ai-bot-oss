@@ -2,6 +2,7 @@
 from copy import deepcopy
 import importlib.util
 import os
+import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -86,4 +87,43 @@ class ReleaseFileMountTests(unittest.TestCase):
         self.assertIn("-f docker-compose.dev.yml build app",source)
         for path in ("AGENTS.md", "docs/durable-delivery-runbook.md", "docs/inbox-scheduler-runbook.md"):
             self.assertIn(path,source)
+        # Check executable fenced lines, not comments or prose mentioning the flag.
+        documents = ("README.md", "AGENTS.md", "docs/durable-delivery-runbook.md",
+                     "docs/inbox-scheduler-runbook.md")
+        for name in documents:
+            text = (ROOT/name).read_text()
+            section = ""
+            fenced = False
+            blocks = []
+            active = []
+            preflights = []
+            for line in text.splitlines():
+                if not fenced and line.startswith("#"):
+                    section = line
+                if line.startswith("```"):
+                    if fenced:
+                        blocks.append(active)
+                        active = []
+                    fenced = not fenced
+                    continue
+                if fenced and line.strip() and not line.lstrip().startswith("#"):
+                    active.append(line.strip())
+                    if line.strip().startswith("scripts/release_preflight.sh "):
+                        preflights.append(line.strip())
+                        if "--check-volumes" not in line.split():
+                            self.assertIn("Primeira instalação", section, name)
+            self.assertTrue(preflights, name)
+            self.assertTrue(any("--check-volumes" in line.split() for line in preflights), name)
+            for block in blocks:
+                if any(line.startswith("scripts/release_preflight.sh ") for line in block):
+                    self.assertFalse(any(re.search(r"docker compose .*\b(up|run)\b", line)
+                                         for line in block), name)
+            # Canonical prepare link must resolve to an actual heading.
+            target = "docs/mapa-do-projeto/operacao-e-validacao.md"
+            relative = target if not name.startswith("docs/") else target.removeprefix("docs/")
+            self.assertIn(relative + "#preparação-do-banco-chatwoot", text, name)
+            self.assertIn("### Preparação do banco Chatwoot", (ROOT/target).read_text())
+            if name.startswith("docs/"):
+                self.assertIn("../README.md#primeira-instalação-bootstrap-limpo", text, name)
+        self.assertIn("### Primeira instalação (bootstrap limpo)", source)
         print("P53_README_CONTRACT PASS")
