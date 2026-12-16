@@ -199,6 +199,123 @@ def python_mounts_safe(config: dict, root: Path) -> bool:
         return False
 
 
+# T7 persistence contract over the Compose-resolved model (never raw YAML).
+CHATWOOT_REDIS_SERVICE = "chatwoot-redis"
+CHATWOOT_REDIS_DATA = ("chatwoot_redis_data", "/data")
+CHATWOOT_STORAGE = ("chatwoot_storage", "/app/storage")
+CHATWOOT_STORAGE_CONSUMERS = ("chatwoot", "chatwoot-sidekiq")
+# Exact documented AOF contract; option pairs may appear in either order.
+CHATWOOT_REDIS_OPTIONS = frozenset((("--appendonly", "yes"), ("--appendfsync", "everysec")))
+
+
+def _covers(target: str, path: str) -> bool:
+    normalized = posixpath.normpath("/" + target.lstrip("/"))
+    return normalized == path or normalized.startswith(path + "/")
+
+
+def _project_volume_legitimate(config: dict, key: str) -> bool:
+    definition = config.get("volumes", {}).get(key)
+    if not isinstance(definition, dict):
+        return False
+    return (definition.get("name") == str(config.get("name")) + "_" + key
+            and not definition.get("external") and not definition.get("driver_opts")
+            and definition.get("driver") in (None, "local"))
+
+
+def _persistent_mount_safe(config: dict, service: dict, store: tuple[str, str]) -> bool:
+    """Exactly one writable project volume at the path; nothing shadows it."""
+    source, path = store
+    if not isinstance(service, dict) or service.get("volumes_from"):
+        return False
+    if not _project_volume_legitimate(config, source):
+        return False
+    tmpfs = service.get("tmpfs", [])
+    if isinstance(tmpfs, str):
+        tmpfs = [tmpfs]
+    if not isinstance(tmpfs, list):
+        return False
+    for entry in tmpfs:
+        if not isinstance(entry, str) or _covers(entry.split(":", 1)[0], path):
+            return False
+    # File-backed configs/secrets are bind mounts too (Compose create.go defaults).
+    for kind, base in (("configs", "/"), ("secrets", "/run/secrets/")):
+        references = service.get(kind, [])
+        if not isinstance(references, list):
+            return False
+        for reference in references:
+            if not isinstance(reference, dict):
+                return False
+            name, target = reference.get("source"), reference.get("target") or reference.get("source")
+            if not isinstance(name, str) or not isinstance(target, str) or "\0" in target:
+                return False
+            if _covers(target if target.startswith("/") else base + target, path):
+                return False
+    mounts = service.get("volumes", [])
+    if not isinstance(mounts, list):
+        return False
+    persistent = 0
+    for mount in mounts:
+        if not isinstance(mount, dict):
+            return False
+        target = mount.get("target")
+        if not isinstance(target, str) or not target.startswith("/") or "\0" in target:
+            return False
+        if not _covers(target, path):
+            continue
+        # Compose JSON emits `"volume": {}`; any option (subpath, nocopy) is unsupported.
+        if not (target == path and mount.get("type") == "volume" and mount.get("source") == source
+                and not mount.get("read_only") and mount.get("volume") in (None, {})):
+            return False  # tmpfs/bind/other volume, subpath or nested mount shadows the store.
+        persistent += 1
+    return persistent == 1
+
+
+def chatwoot_redis_persistence_safe(config: dict) -> bool:
+    """Effective entrypoint/command keep AOF everysec in the project /data volume."""
+    try:
+        service = config.get("services", {}).get(CHATWOOT_REDIS_SERVICE)
+        if not isinstance(service, dict):
+            return False
+        # Image entrypoint only: an override changes how the command is executed.
+        if service.get("entrypoint") is not None:
+            return False
+        # Redis `dir` defaults to cwd; the image working directory is /data.
+        if service.get("working_dir") not in (None, CHATWOOT_REDIS_DATA[1]):
+            return False
+        command = service.get("command")
+        if not isinstance(command, list) or not all(isinstance(arg, str) for arg in command):
+            return False
+        if len(command) != 1 + 2 * len(CHATWOOT_REDIS_OPTIONS) or command[0] != "redis-server":
+            return False
+        pairs = [tuple(command[index:index + 2]) for index in range(1, len(command), 2)]
+        if len(set(pairs)) != len(pairs) or set(pairs) != CHATWOOT_REDIS_OPTIONS:
+            return False
+        return _persistent_mount_safe(config, service, CHATWOOT_REDIS_DATA)
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
+def chatwoot_storage_mounts_safe(config: dict) -> bool:
+    """Rails and Sidekiq share the project uploads volume, unshadowed."""
+    try:
+        services = config.get("services", {})
+        return all(_persistent_mount_safe(config, services.get(name), CHATWOOT_STORAGE)
+                   for name in CHATWOOT_STORAGE_CONSUMERS)
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
+def chatwoot_persistence_checks(models: tuple[dict, ...]) -> list[tuple[str, bool, str]]:
+    """Fixed key/reason diagnostics for every resolved model; never values."""
+    results = []
+    for model in models:
+        results.append(("CHATWOOT_REDIS_PERSISTENCE", chatwoot_redis_persistence_safe(model),
+                        "chatwoot_redis_aof_contract_required"))
+        results.append(("CHATWOOT_STORAGE_MOUNT", chatwoot_storage_mounts_safe(model),
+                        "chatwoot_storage_mount_shadowed_or_missing"))
+    return results
+
+
 def parse_env(source: str) -> dict[str, str]:
     """Parse dotenv literals, without shell expansion, execution or ambient env."""
     values: dict[str, str] = {}
@@ -366,6 +483,8 @@ def main() -> int:
         check("COMPOSE_CONFIG", actual_default == expected_default, "deployment_configuration_mismatch")
         for model in (config, expected_default, actual_default):
             check("PYTHON_MOUNTS", python_mounts_safe(model, ROOT), "python_code_mount_forbidden")
+        for key, valid, reason in chatwoot_persistence_checks((config, expected_default, actual_default)):
+            check(key, valid, reason)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         check("COMPOSE_CONFIG", False, "effective_configuration_unavailable")
         print(f"PREFLIGHT_RESULT checks={checks} failures={failures}")

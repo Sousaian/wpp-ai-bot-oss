@@ -94,7 +94,9 @@ class ReleaseComposeTests(unittest.TestCase):
             (1, "exited 0", 7, 0, 0), (1, "exited 0", 0, 9, 0),
             (1, "exited 0", 0, 0, 0), (1, "exited 0", 0, 0, 11),
         ]
-        for path in ("AGENTS.md", "docs/mapa-do-projeto/operacao-e-validacao.md"):
+        # AGENTS.md links to the single executable procedure instead of duplicating it.
+        path = "docs/mapa-do-projeto/operacao-e-validacao.md"
+        with self.subTest(path=path):
             source = (ROOT / path).read_text()
             self.assertEqual(source.count(marker), 1, "operator check anchor missing or ambiguous")
             before, after = source.split(marker)
@@ -140,11 +142,11 @@ else:
                         result = subprocess.run(["bash", "-c", snippet], env=environment,
                                                 capture_output=True, text=True, timeout=10)
                         prepared = ids == 1 and state == "exited 0" and wait_rc == inspect_rc == 0
-                        successful = prepared and (path == "AGENTS.md" or up_rc == 0)
+                        successful = prepared and up_rc == 0
                         self.assertEqual(result.returncode == 0, successful, result.stderr)
                         recorded = [json.loads(line) for line in calls.read_text().splitlines()]
                         ups = [call for call in recorded if call[:2] == ["compose", "up"]]
-                        self.assertEqual(ups, [consumers] if prepared and path != "AGENTS.md" else [])
+                        self.assertEqual(ups, [consumers] if prepared else [])
                         waits = [i for i, call in enumerate(recorded) if call[0] == "wait"]
                         inspections = [i for i, call in enumerate(recorded) if call[0] == "inspect"]
                         if ids != 1:

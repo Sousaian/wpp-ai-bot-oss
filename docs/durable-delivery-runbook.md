@@ -7,12 +7,28 @@ Default Nginx bind is 127.0.0.1. Set DELIVERY_WORKER_CODE_VERSION to the release
 HEAD before building. All six Python services consume that one immutable build
 identity (file outside /app + OCI revision label); missing/divergent identity
 refuses startup, and replica fingerprints report the baked version.
-Before the following up/run flow, explicitly build and run preflight:
+Default: existing installation. Before the following up/run flow, explicitly build and run preflight:
 
 ```bash
 scripts/release_build.sh --project "$COMPOSE_PROJECT_NAME" --expected-commit "$(git rev-parse HEAD)"
-scripts/release_preflight.sh .env --expected-project "$COMPOSE_PROJECT_NAME" --phase legacy
+scripts/release_preflight.sh .env --expected-project "$COMPOSE_PROJECT_NAME" --phase legacy --check-volumes
 ```
+
+Inspect exit status and output; proceed only with exit 0 and `failures=0`;
+this is a required pre-redeploy gate before any up/run. It proves volume-name
+existence only; identity/data, backup, restore and readiness are separate steps in
+the [persistence runbook](chatwoot-persistence-runbook.md#gate-pré-redeploy-obrigatório-instalação-existente).
+Keep Rails/Sidekiq stopped from inventory step 3 until the gate passes and
+guarded prepare exits 0. Use the canonical
+[guarded Chatwoot prepare](mapa-do-projeto/operacao-e-validacao.md#preparação-do-banco-chatwoot)
+before consumers; `depends_on` does not stop running consumers.
+The flag is not enforced by code.
+
+### First install only
+
+No project containers, volumes or backups: use the separately labeled
+[first-install procedure](../README.md#primeira-instalação-bootstrap-limpo).
+Any existing store requires the existing-install gate above.
 
 Shared image → `${COMPOSE_PROJECT_NAME}-app:${DELIVERY_WORKER_CODE_VERSION}`.
 Only app builds; all six Python services use that project-scoped tag.

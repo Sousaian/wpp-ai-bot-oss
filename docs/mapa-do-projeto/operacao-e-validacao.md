@@ -52,7 +52,8 @@ seguro simplesmente voltar ao digest antigo após alterar schema.
 # Parar consumidores ANTES da migração; não depender de depends_on para isso.
 docker compose stop chatwoot chatwoot-sidekiq
 # Antes de trocar versão: fazer backup consistente de chatwoot_pg_data e testar restauração.
-# Após selecionar o pin aprovado e executar os gates de release:
+# Após selecionar o pin aprovado e executar os gates de release
+# (instalação existente: preflight com --check-volumes e failures=0):
 docker compose up -d --no-build chatwoot-prepare
 # Bash: subshell preserva shell interativo em caso de falha.
 (
@@ -157,7 +158,16 @@ Fontes: [Settings](../../app/src/config.py), [template raiz](../../.env.example)
 
 ## Preflight, snapshot e controle do ambiente
 
-[release_preflight.sh](../../scripts/release_preflight.sh) e [release_preflight.py](../../scripts/release_preflight.py) recebem candidato, projeto esperado e fase legacy/outbox. Não fazem sourcing, start ou escrita de configuração; consultam config/imagem locais e, opcionalmente, oito volumes nominais. `--require-smtp` exige grupo SMTP. Erros emitem nomes/reasons, nunca valores.
+[release_preflight.sh](../../scripts/release_preflight.sh) e [release_preflight.py](../../scripts/release_preflight.py) recebem candidato, projeto esperado e fase legacy/outbox. Não fazem sourcing, start ou escrita de configuração; consultam config/imagem locais e, com `--check-volumes`, a existência dos oito volumes nominais (não labels nem conteúdo). A flag é gate obrigatório antes de `up`/`run` em instalação existente e omitida só no bootstrap limpo ([runbook](../chatwoot-persistence-runbook.md#gate-pré-redeploy-obrigatório-instalação-existente)); o código ainda não impõe essa escolha. `--require-smtp` exige grupo SMTP. Erros emitem nomes/reasons, nunca valores.
+
+Com a flag, a consulta dos nomes é automática; passá-la não é: o código não detecta instalação existente, e omiti-la pula a consulta sem falhar. Independente da flag, toda execução avalia nos três modelos (all-profiles/default/deploy) duas chaves de persistência Chatwoot sempre ativas:
+
+| Chave | Motivo | Falha significa |
+| --- | --- | --- |
+| `CHATWOOT_REDIS_PERSISTENCE` | `chatwoot_redis_aof_contract_required` | Redis Chatwoot efetivo fora do contrato exato `redis-server --appendonly yes --appendfsync everysec` (entrypoint da imagem, working_dir padrão/`/data`) ou `/data` sem exatamente um volume gravável `chatwoot_redis_data` do projeto, sem sombra |
+| `CHATWOOT_STORAGE_MOUNT` | `chatwoot_storage_mount_shadowed_or_missing` | `chatwoot`/`chatwoot-sidekiq` ausente ou `/app/storage` sem exatamente um volume gravável `chatwoot_storage` do projeto, ou sombreado |
+
+Elas validam só o modelo Compose, não existência/labels/dados de volume. Falha → corrigir Compose/override/candidato e repetir gates; sem criar/alterar volumes nem contornar. Não substituem `--check-volumes` (`VOLUME_*` `required_project_volume_missing`), que o redeploy de instalação existente exige. Detalhes: [runbook](../chatwoot-persistence-runbook.md#diagnósticos-sempre-ativos-de-persistência).
 
 - `COMPOSE_*` só admite `COMPOSE_PROJECT_NAME`, `COMPOSE_ANSI`, `COMPOSE_STATUS_STDOUT`, `COMPOSE_PROGRESS`, `COMPOSE_MENU`, `COMPOSE_HTTP_TIMEOUT`, `COMPOSE_PARALLEL_LIMIT`.
 - Qualquer outra, inclusive desconhecida/vazia, falha no candidato/shell. Sem `COMPOSE_FILE`, `COMPOSE_ENV_FILES`, `COMPOSE_PROFILES` ou override automático.
@@ -188,7 +198,7 @@ Pré-condições de deploy, não autorização de execução:
 
 1. Review/integração e imagem do SHA alvo limpo; builder certificado `scripts/release_build.sh --project "$COMPOSE_PROJECT_NAME" --expected-commit "$(git rev-parse HEAD)"` → preflight do candidato → `up --no-build`/`run --pull never`, só após todos os gates. `docker compose build app` isolado é dev/teste, não publica recibo; `force-recreate` não é build.
 2. Backup, checksum, restore na cópia e migration idempotente antes de primeiro start real, porque `db-migrate` aplica DDL.
-3. Candidato reconciliado + preflight, projeto/stores corretos, TLS/domínios e ingress fechado.
+3. Candidato reconciliado + preflight (instalação existente: `--check-volumes` obrigatório, após identidade/dados dos volumes verificados), projeto/stores corretos, TLS/domínios e ingress fechado.
 4. Preparar Chatwoot antes Rails/Sidekiq; barreira principal ainda pendente, já existente no Compose de validação.
 5. Bootstrap privado → verify → enforced → check/monitor → gate de abertura. Wrapper constrói imagem, modifica `.env`/providers e reinicia processos; não executar como consulta.
 6. Cutover/drill de rollback delivery por CLI/epochs, sem SQL manual.

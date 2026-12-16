@@ -188,7 +188,15 @@ if file_kind and (file_model=="all" or (file_model=="base" and "--profile" in a)
 services["evolution"]={"environment":v}
 services["chatwoot"]={"environment":{k:(interpolation.get("CHATWOOT_SECRET_KEY","") if k=="SECRET_KEY_BASE" else interpolation.get(k,"")) for k in ("SECRET_KEY_BASE","SMTP_ADDRESS","SMTP_PORT","SMTP_USERNAME","SMTP_PASSWORD")}}
 services["nginx"]={"ports":[{"target":port,"published":interpolation.get(key,""),"host_ip":interpolation.get("NGINX_BIND_ADDRESS")} for port,key in ((80,"NGINX_HTTP_PORT"),(443,"NGINX_HTTPS_PORT"))]}
-print(json.dumps({"name":interpolation.get("COMPOSE_PROJECT_NAME"),"services":services}|definitions))
+# T7: compliant resolved Chatwoot persistence model (synthetic, no Docker).
+storage={"type":"volume","source":"chatwoot_storage","target":"/app/storage","volume":{}}
+services["chatwoot"]["volumes"]=[storage]
+services["chatwoot-sidekiq"]={"volumes":[storage]}
+services["chatwoot-redis"]={"command":["redis-server","--appendonly","yes","--appendfsync","everysec"],
+    "volumes":[{"type":"volume","source":"chatwoot_redis_data","target":"/data","volume":{}}]}
+project=interpolation.get("COMPOSE_PROJECT_NAME")
+volumes={"volumes":{k:{"name":str(project)+"_"+k} for k in ("chatwoot_redis_data","chatwoot_storage")}}
+print(json.dumps({"name":project,"services":services}|definitions|volumes))
 ''')
             docker.chmod(0o700)
             count = 0
