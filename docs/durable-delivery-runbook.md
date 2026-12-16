@@ -14,6 +14,12 @@ scripts/release_build.sh --project "$COMPOSE_PROJECT_NAME" --expected-commit "$(
 scripts/release_preflight.sh .env --expected-project "$COMPOSE_PROJECT_NAME" --phase legacy
 ```
 
+Existing installation: append `--check-volumes` and proceed only with `failures=0`;
+this is a required pre-redeploy gate before any up/run. It proves volume-name
+existence only; identity/data, backup, restore and readiness are separate steps in
+the [persistence runbook](chatwoot-persistence-runbook.md#gate-pré-redeploy-obrigatório-instalação-existente).
+Clean bootstrap omits it. Not yet enforced by code (documented follow-up).
+
 Shared image → `${COMPOSE_PROJECT_NAME}-app:${DELIVERY_WORKER_CODE_VERSION}`.
 Only app builds; all six Python services use that project-scoped tag.
 Profiles are enabled only through explicit `--profile` CLI flags, never COMPOSE_PROFILES.

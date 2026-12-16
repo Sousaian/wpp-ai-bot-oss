@@ -16,7 +16,7 @@ Vigência: 2026-11-19. Valem para pessoas e agentes (Traycer, Codex, Claude e ou
 4. **Licença:** Apache-2.0. Mantenha `LICENSE` e `NOTICE`. Nova dependência exige licença compatível com redistribuição Apache-2.0 (permissivas preferidas); dependência copyleft forte embutida no processo exige aprovação explícita. Serviços externos (Evolution, Chatwoot, MySQL) continuam sob as próprias licenças.
 5. **Posicionamento:** plataforma open source e self-hosted. Não reintroduzir linguagem de produto B2B/SaaS comercial nem roadmap comercial privado na documentação pública.
 6. **Arquitetura e compatibilidade:** persistir sessões em MySQL; atribuição e disponibilidade de atendentes ficam no Chatwoot. Preservar contratos dos modos direct, outbox e scheduler. Não retirar tabelas, campos ou valores de enum de compatibilidade sem migração explícita e auditada, com backup, restauração testada e validação em MySQL novo e existente. Coordenar SQL, ORM, API e testes conforme §5.6.
-7. **Testes obrigatórios antes de PR:** suíte completa `python -m unittest discover` com MySQL 8.0 descartável em rede interna (credenciais sintéticas), sem falhas. Linha de base atual: **838 testes OK**. Mudança de contrato de documentação atualiza o teste correspondente no mesmo PR. Testes que pulam por falta de MySQL não contam como aprovação.
+7. **Testes obrigatórios antes de PR:** suíte completa `python -m unittest discover` com MySQL 8.0 descartável em rede interna (credenciais sintéticas), sem falhas. Linha de base atual: **847 testes OK**. Mudança de contrato de documentação atualiza o teste correspondente no mesmo PR. Testes que pulam por falta de MySQL não contam como aprovação.
 8. **Planejamento interno** (tickets, specs, revisões e evidências) fica fora do repositório. A documentação pública resume decisões e estado sem depender desses artefatos.
 
 ## 1. Contexto do Projeto
@@ -637,6 +637,20 @@ Preflight somente leitura: `scripts/release_preflight.sh <arquivo.env>
 Exige Python 3 + Git; não executa/sourcing do arquivo, não faz rede nem inicia
 containers. Consulta Docker local para `compose config` e `image inspect`;
 `--check-volumes` acrescenta `volume inspect` dos oito nomes exatos. Emite nomes de chaves/motivos fixos, nunca valores.
+Prova só existência de nome (não labels/conteúdo); obrigatório antes de `up`/`run`
+em instalação existente, ausente no bootstrap limpo (§17).
+Sempre ativas (sem flag), em cada um dos três modelos resolvidos (all-profiles, default, deploy):
+`CHATWOOT_REDIS_PERSISTENCE chatwoot_redis_aof_contract_required` = Redis Chatwoot
+efetivo não é exatamente `redis-server --appendonly yes --appendfsync everysec` com
+entrypoint da imagem, working_dir padrão ou `/data` e `/data` em um único volume gravável do projeto
+`chatwoot_redis_data`, sem sombra; `CHATWOOT_STORAGE_MOUNT
+chatwoot_storage_mount_shadowed_or_missing` = Rails ou Sidekiq ausente, ou
+`/app/storage` sem exatamente um volume gravável do projeto `chatwoot_storage`, ou
+sombreado (tmpfs/bind/config/secret/aninhado; volume externo/alheio/driver_opts).
+Ambas validam só o modelo Compose, nunca existência/dados de volume: falha = corrigir
+Compose/override/candidato e repetir gates; não criar/alterar volumes nem contornar.
+Não substituem `--check-volumes` (`VOLUME_*` `required_project_volume_missing`),
+que o redeploy de instalação existente continua exigindo explicitamente.
 Lista obrigatória explícita em `scripts/release_preflight.py`; auth pode estar
 vazia apenas em provisioning. SMTP é tudo-ou-nada: quatro SMTP_* vazios → aviso `smtp_disabled`;
 parcialmente preenchidos → falha; `--require-smtp` exige os quatro (VPS).
@@ -2303,6 +2317,19 @@ Instalação existente: antes do primeiro `up` deste release, cumprir o
 remover uploads da camada antiga e deixar Redis anônimo órfão. `--check-volumes`
 falha até os dois stores novos existirem; fail-closed esperado também na D2.
 Existência sozinha não valida labels, conteúdo nem restauração.
+Gate obrigatório: instalação existente (container/volume/backup anterior, inclusive
+host novo restaurado) só executa `up`/`run` após preflight com `--check-volumes`
+e `failures=0`, imediatamente antes e com mesmo candidato/projeto/fase. Identidade,
+dados, backup, restauração e readiness são camadas separadas no
+[runbook](docs/chatwoot-persistence-runbook.md#gate-pré-redeploy-obrigatório-instalação-existente).
+Bootstrap limpo omite a flag. Com a flag, a consulta dos oito nomes é automática;
+a escolha de passá-la NÃO é: o código não detecta instalação existente nem impõe
+a flag (follow-up). Omiti-la em existente pula a consulta sem falhar.
+Parada obrigatória em existente: Rails/Sidekiq (`chatwoot`, `chatwoot-sidekiq`) e
+demais escritores já estão parados desde o passo 3 do runbook e permanecem parados
+até gate verde e `chatwoot-prepare` `exited 0` pelo procedimento guardado da
+[operação Chatwoot](docs/mapa-do-projeto/operacao-e-validacao.md#preparação-do-banco-chatwoot);
+`depends_on` não para consumidores já em execução. Só então o `up` dos consumidores.
 
 Preparação Chatwoot: instalação nova executa `chatwoot-prepare` no `up` padrão;
 Rails/Sidekiq aguardam exit 0. Atualização exige parar consumidores e backup
@@ -2448,7 +2475,13 @@ cp .env.example .env   # editar com valores reais; nunca commitar
 # Recriação pode remover uploads da camada antiga e deixar Redis anônimo órfão.
 # --check-volumes falha até os dois stores novos existirem: fail-closed esperado.
 scripts/release_build.sh --project "$COMPOSE_PROJECT_NAME" --expected-commit "$(git rev-parse HEAD)"
+# Bootstrap limpo (nenhum container/volume/backup do projeto):
 scripts/release_preflight.sh .env --expected-project "$COMPOSE_PROJECT_NAME" --phase legacy
+# Instalação existente, EM VEZ da linha acima (obrigatório; só seguir com failures=0):
+# scripts/release_preflight.sh .env --expected-project "$COMPOSE_PROJECT_NAME" --phase legacy --check-volumes
+# Existente: identidade/dados registrados; chatwoot/chatwoot-sidekiq continuam PARADOS
+# (runbook passo 3) até prepare guardado `exited 0` (operação Chatwoot); só então o up.
+# A flag consulta nomes; nada no código a impõe. Ingress fechado até readiness.
 docker compose up -d --no-build
 
 # Desenvolvimento: bind de código somente com override explícito
