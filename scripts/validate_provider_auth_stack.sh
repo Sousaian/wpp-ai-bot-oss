@@ -498,7 +498,7 @@ from datetime import datetime
 from uuid import uuid4
 from sqlalchemy import select
 from src.config import settings
-from src.database.connection import AsyncSessionLocal
+from src.database.connection import AsyncSessionLocal, engine
 from src.database.models import Agente, InboundEvent
 from src.database.repositories import sessao_repo
 from src.services.handoff_manager import planejar_handoff
@@ -537,7 +537,13 @@ async def main():
                 setup_ttl_seconds=3600,
             )
 
-asyncio.run(main())
+async def main_with_cleanup():
+    try:
+        await main()
+    finally:
+        await engine.dispose()
+
+asyncio.run(main_with_cleanup())
 "
 
 OPEN_DELIVERY_ID=$(compose exec -T -e MYSQL_PWD="$MYSQL_ROOT_PASSWORD" db \
