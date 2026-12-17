@@ -64,7 +64,8 @@ PROVIDER_AUTH_VALIDATION_GID=$(id -g)
   echo "PROVIDER_AUTH_MONITOR_SHUTDOWN_TIMEOUT_SECONDS=1"
   echo "DELIVERY_POLL_INTERVAL_SECONDS=0.2"
   echo "DELIVERY_LEASE_RENEW_INTERVAL_SECONDS=2"
-  echo "DELIVERY_EVOLUTION_LEASE_SECONDS=10"
+  # Lease must strictly exceed deadline (5s) + AUTOMATED_IO_MARGIN_SECONDS (5s).
+  echo "DELIVERY_EVOLUTION_LEASE_SECONDS=15"
   echo "DELIVERY_CHATWOOT_LEASE_SECONDS=12"
   echo "DELIVERY_EVOLUTION_DEADLINE_SECONDS=5"
   echo "DELIVERY_CHATWOOT_DEADLINE_SECONDS=20"
@@ -497,7 +498,7 @@ from datetime import datetime
 from uuid import uuid4
 from sqlalchemy import select
 from src.config import settings
-from src.database.connection import AsyncSessionLocal
+from src.database.connection import AsyncSessionLocal, engine
 from src.database.models import Agente, InboundEvent
 from src.database.repositories import sessao_repo
 from src.services.handoff_manager import planejar_handoff
@@ -536,7 +537,13 @@ async def main():
                 setup_ttl_seconds=3600,
             )
 
-asyncio.run(main())
+async def main_with_cleanup():
+    try:
+        await main()
+    finally:
+        await engine.dispose()
+
+asyncio.run(main_with_cleanup())
 "
 
 OPEN_DELIVERY_ID=$(compose exec -T -e MYSQL_PWD="$MYSQL_ROOT_PASSWORD" db \
